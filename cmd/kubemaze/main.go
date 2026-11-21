@@ -105,7 +105,7 @@ func runServe(args []string) error {
 	}
 	// Secure unless explicitly turned off (http://localhost development).
 	secure := os.Getenv("KUBEMAZE_SECURE_COOKIE") != "false"
-	sessions, err := auth.NewSessions(key, secure)
+	sessions, err := auth.NewSessions(key, secure, passwordHash)
 	if err != nil {
 		return err
 	}

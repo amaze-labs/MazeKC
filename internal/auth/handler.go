@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/netip"
 	"time"
 )
 
@@ -13,7 +14,8 @@ import (
 type Handler struct {
 	passwordHash string
 	sessions     *Sessions
-	limiter      *Limiter
+	limiter      *Limiter       // failed logins per client
+	global       *GlobalLimiter // failed logins for the account, all clients
 }
 
 // NewHandler builds the auth endpoints for the single application password.
@@ -22,6 +24,7 @@ func NewHandler(passwordHash string, sessions *Sessions) *Handler {
 		passwordHash: passwordHash,
 		sessions:     sessions,
 		limiter:      NewLimiter(5, 15*time.Minute),
+		global:       NewGlobalLimiter(30, 15*time.Minute, time.Minute, time.Hour),
 	}
 }
 
@@ -36,7 +39,9 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
-	if !h.limiter.Allow(clientIP(r), time.Now()) {
+	now := time.Now()
+	key := clientKey(r)
+	if h.limiter.Blocked(key, now) || h.global.Blocked(now) {
 		http.Error(w, "too many attempts, try again later", http.StatusTooManyRequests)
 		return
 	}
@@ -46,15 +51,23 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !VerifyPassword(h.passwordHash, body.Password) {
+		h.limiter.Fail(key, now)
+		h.global.Fail(now)
 		http.Error(w, "invalid password", http.StatusUnauthorized)
 		return
 	}
-	tok, exp := h.sessions.Issue(time.Now())
+	h.global.Success()
+	tok, exp := h.sessions.Issue(now)
 	h.sessions.SetCookie(w, tok, exp)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(CookieName); err == nil {
+		if claims, ok := h.sessions.Verify(c.Value, time.Now()); ok {
+			h.sessions.Revoke(claims, time.Now())
+		}
+	}
 	h.sessions.ClearCookie(w)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -63,15 +76,27 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"authenticated": true})
 }
 
-// clientIP identifies the caller for rate limiting.
+// clientKey identifies the caller for rate limiting: the address for IPv4,
+// the /64 prefix for IPv6 (one subscriber typically owns a whole /64, so
+// per-address keys would be free to rotate).
 // RemoteAddr only; add X-Forwarded-For parsing if KubeMaze ever runs behind a
 // proxy that terminates many clients on one address.
-func clientIP(r *http.Request) string {
+func clientKey(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	return host
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	ip = ip.Unmap()
+	if ip.Is6() {
+		if p, err := ip.Prefix(64); err == nil {
+			return p.String()
+		}
+	}
+	return ip.String()
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
