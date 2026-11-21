@@ -1,0 +1,15 @@
+# KubeMaze configuration. Mount at /etc/kubemaze/config.yaml (read-only).
+# Dollar-brace references to environment variables are expanded on the raw text
+# (comments included), and an unset variable is a startup error.
+listen: ":8080"
+
+clusters:
+  - name: homelab              # [a-z0-9-]+, unique, used in URLs
+    kubeconfig: /etc/kubemaze/kubeconfigs/homelab.yaml
+    context: homelab-admin     # optional, default = the kubeconfig's current-context
+    color: "#7b61ff"           # optional
+  - name: here
+    inCluster: true            # the cluster KubeMaze runs in, via its ServiceAccount
+
+secrets:
+  revealValues: false          # true lets the reveal endpoint show one Secret value at a time
