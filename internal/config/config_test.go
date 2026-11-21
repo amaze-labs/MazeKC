@@ -127,3 +127,15 @@ func TestLoadMissingFile(t *testing.T) {
 		t.Fatal("want an error")
 	}
 }
+
+func TestLoadRejectsBadColor(t *testing.T) {
+	for _, c := range []string{"red", "#fff", "#12345g", "#7b61ff;}body{", "url(x)"} {
+		_, err := Load(writeConfig(t, "clusters:\n  - name: a\n    inCluster: true\n    color: \""+c+"\"\n"))
+		if err == nil || !strings.Contains(err.Error(), "color") {
+			t.Errorf("color %q: err = %v, want a color error", c, err)
+		}
+	}
+	if _, err := Load(writeConfig(t, "clusters:\n  - name: a\n    inCluster: true\n    color: \"#AaBb09\"\n")); err != nil {
+		t.Errorf("valid mixed-case color rejected: %v", err)
+	}
+}
