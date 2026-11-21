@@ -5,6 +5,7 @@ package web
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -64,5 +65,16 @@ func TestMissingAssetIs404(t *testing.T) {
 	rec := get(handlerFor(testFS()), "/assets/gone-000000.js")
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404 for a missing hashed asset", rec.Code)
+	}
+}
+
+func TestMissingShellIsClearNotFound(t *testing.T) {
+	// A dist holding only .gitkeep: a fresh clone that never ran npm.
+	h := handlerFor(fstest.MapFS{".gitkeep": {Data: nil}})
+	for _, path := range []string{"/", "/clusters/x"} {
+		rec := get(h, path)
+		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "not been built") {
+			t.Errorf("%s: got %d %q, want 404 explaining the PWA is not built", path, rec.Code, rec.Body)
+		}
 	}
 }
