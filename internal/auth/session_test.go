@@ -12,7 +12,7 @@ import (
 
 func testSessions(t *testing.T) *Sessions {
 	t.Helper()
-	s, err := NewSessions([]byte("0123456789abcdef0123456789abcdef"), true)
+	s, err := NewSessions([]byte("0123456789abcdef0123456789abcdef"), true, "hash")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func testSessions(t *testing.T) *Sessions {
 }
 
 func TestNewSessionsRejectsShortKey(t *testing.T) {
-	if _, err := NewSessions([]byte("too-short"), true); err == nil {
+	if _, err := NewSessions([]byte("too-short"), true, "hash"); err == nil {
 		t.Error("expected rejection of a key shorter than 32 bytes")
 	}
 }
@@ -29,15 +29,15 @@ func TestIssueAndVerify(t *testing.T) {
 	s := testSessions(t)
 	now := time.Now()
 	tok, exp := s.Issue(now)
-	if !exp.After(now.Add(89 * 24 * time.Hour)) {
-		t.Errorf("expiry %v is not ~90 days out", exp)
+	if !exp.After(now.Add(SessionTTL - time.Minute)) {
+		t.Errorf("expiry %v is not ~SessionTTL out", exp)
 	}
-	iat, ok := s.Verify(tok, now)
+	claims, ok := s.Verify(tok, now)
 	if !ok {
 		t.Fatal("freshly issued token rejected")
 	}
-	if iat.Unix() != now.Unix() {
-		t.Errorf("issuedAt = %v, want %v", iat, now)
+	if claims.IssuedAt.Unix() != now.Unix() || claims.AuthTime.Unix() != now.Unix() {
+		t.Errorf("claims = %+v, want issued and authenticated at %v", claims, now)
 	}
 }
 
@@ -56,7 +56,7 @@ func TestVerifyRejectsTamperedAndExpired(t *testing.T) {
 		t.Error("expired token accepted")
 	}
 
-	other, err := NewSessions([]byte("ffffffffffffffffffffffffffffffff"), true)
+	other, err := NewSessions([]byte("ffffffffffffffffffffffffffffffff"), true, "hash")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestRequireRenewsOnlyOldTokens(t *testing.T) {
 
 func TestCookieAttributes(t *testing.T) {
 	for _, secure := range []bool{true, false} {
-		s, err := NewSessions([]byte("0123456789abcdef0123456789abcdef"), secure)
+		s, err := NewSessions([]byte("0123456789abcdef0123456789abcdef"), secure, "hash")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -121,5 +121,64 @@ func TestCookieAttributes(t *testing.T) {
 		if !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Secure != secure {
 			t.Errorf("secure=%v: cookie = %+v", secure, c)
 		}
+	}
+}
+
+func TestPasswordChangeInvalidatesSessions(t *testing.T) {
+	key := []byte("0123456789abcdef0123456789abcdef")
+	a, _ := NewSessions(key, true, "hash-one")
+	b, _ := NewSessions(key, true, "hash-two")
+	same, _ := NewSessions(key, true, "hash-one")
+	tok, _ := a.Issue(time.Now())
+	if _, ok := same.Verify(tok, time.Now()); !ok {
+		t.Error("same key and password hash must accept the token (restart case)")
+	}
+	if _, ok := b.Verify(tok, time.Now()); ok {
+		t.Error("a token survived a password change")
+	}
+}
+
+func TestRenewalCannotExtendPastMaxLifetime(t *testing.T) {
+	s := testSessions(t)
+	login := time.Now()
+	tok, _ := s.Issue(login)
+	claims, _ := s.Verify(tok, login)
+	// Renew daily for as long as the session lives; the expiry must never pass the cap.
+	now := login
+	for i := 0; i < 40; i++ {
+		now = now.Add(RenewAfter + time.Minute)
+		if _, ok := s.Verify(tok, now); !ok {
+			break
+		}
+		var exp time.Time
+		tok, exp = s.renew(claims, now)
+		if exp.After(login.Add(MaxLifetime)) {
+			t.Fatalf("renewal at %v set expiry %v past the cap %v", now, exp, login.Add(MaxLifetime))
+		}
+	}
+	if _, ok := s.Verify(tok, login.Add(MaxLifetime+time.Minute)); ok {
+		t.Error("session still valid after MaxLifetime")
+	}
+	if now.Sub(login) < MaxLifetime-RenewAfter-time.Hour {
+		t.Errorf("session died early, at %v after login", now.Sub(login))
+	}
+}
+
+func TestRevokedTokenRejected(t *testing.T) {
+	s := testSessions(t)
+	now := time.Now()
+	tok, _ := s.Issue(now)
+	claims, _ := s.Verify(tok, now)
+	renewed, _ := s.renew(claims, now.Add(time.Hour))
+	s.Revoke(claims, now)
+	if _, ok := s.Verify(tok, now); ok {
+		t.Error("revoked token accepted")
+	}
+	if _, ok := s.Verify(renewed, now.Add(time.Hour)); ok {
+		t.Error("a renewal of a revoked session was accepted")
+	}
+	other, _ := s.Issue(now)
+	if _, ok := s.Verify(other, now); !ok {
+		t.Error("revoking one session killed another")
 	}
 }

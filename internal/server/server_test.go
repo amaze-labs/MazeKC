@@ -14,7 +14,7 @@ import (
 
 func testHandler(t *testing.T) (http.Handler, *auth.Sessions) {
 	t.Helper()
-	sessions, err := auth.NewSessions([]byte("0123456789abcdef0123456789abcdef"), true)
+	sessions, err := auth.NewSessions([]byte("0123456789abcdef0123456789abcdef"), true, "hash")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestStaticServedWithoutSession(t *testing.T) {
 }
 
 func TestNilAPIIsNotFoundJSON(t *testing.T) {
-	sessions, _ := auth.NewSessions([]byte("0123456789abcdef0123456789abcdef"), true)
+	sessions, _ := auth.NewSessions([]byte("0123456789abcdef0123456789abcdef"), true, "hash")
 	h := New(Options{Auth: auth.NewHandler("x", sessions), Static: http.NotFoundHandler(), Version: "t"})
 	tok, _ := sessions.Issue(time.Now())
 	req := httptest.NewRequest("GET", "/api/clusters", nil)
