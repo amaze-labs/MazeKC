@@ -3,6 +3,7 @@
 package server
 
 import (
+	"golang.org/x/crypto/bcrypt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,7 +19,7 @@ func testHandler(t *testing.T) (http.Handler, *auth.Sessions) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hash, err := auth.HashPassword("hunter2")
+	hash, err := auth.HashPasswordWithCost("hunter2", bcrypt.MinCost)
 	if err != nil {
 		t.Fatal(err)
 	}

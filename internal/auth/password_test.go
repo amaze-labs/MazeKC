@@ -2,10 +2,14 @@
 
 package auth
 
-import "testing"
+import (
+	"testing"
+
+	"golang.org/x/crypto/bcrypt"
+)
 
 func TestHashAndVerify(t *testing.T) {
-	hash, err := HashPassword("correct horse battery staple")
+	hash, err := HashPasswordWithCost("correct horse battery staple", bcrypt.MinCost)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
@@ -30,7 +34,7 @@ func TestVerifyRejectsGarbageHash(t *testing.T) {
 }
 
 func TestHashRejectsEmptyPassword(t *testing.T) {
-	if _, err := HashPassword(""); err == nil {
+	if _, err := HashPasswordWithCost("", bcrypt.MinCost); err == nil {
 		t.Error("expected an error for an empty password")
 	}
 }
