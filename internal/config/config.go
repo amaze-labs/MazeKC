@@ -41,6 +41,8 @@ const defaultColor = "#8b93a7"
 var (
 	envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 	nameOK = regexp.MustCompile(`^[a-z0-9-]+$`)
+	// colorOK is strict because the value is rendered into CSS.
+	colorOK = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 )
 
 // Load reads, expands and validates the configuration at path. Every
@@ -95,6 +97,8 @@ func (c *Config) validate() error {
 		}
 		if cl.Color == "" {
 			cl.Color = defaultColor
+		} else if !colorOK.MatchString(cl.Color) {
+			errs = append(errs, fmt.Errorf("config: cluster %q color %q must look like #rrggbb", cl.Name, cl.Color))
 		}
 	}
 	return errors.Join(errs...)
