@@ -8,8 +8,13 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"sync/atomic"
 	"time"
 )
+
+// maxWaiting bounds the queue for the verification slot; beyond it a login
+// gets 429 at once instead of piling up goroutines.
+const maxWaiting = 8
 
 // Handler serves the application login endpoints.
 type Handler struct {
@@ -17,7 +22,8 @@ type Handler struct {
 	sessions     *Sessions
 	limiter      *Limiter      // failed logins per client
 	pacer        *Pacer        // account-wide delay that grows with recent failures
-	verifySem    chan struct{} // one bcrypt verification at a time
+	verifySem    chan struct{} // one paced verification at a time, end to end
+	waiting      atomic.Int32  // requests queued for verifySem
 
 	// Seams for tests.
 	now    func() time.Time
@@ -68,14 +74,33 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	// Pacing, never refusal: an account-wide failure burst delays every
-	// verification, so an attacker can't lock the owner out, only slow
-	// themselves. One verification at a time bounds the bcrypt CPU.
-	h.sleep(r.Context(), h.pacer.Delay(now))
+	// Pacing, never refusal of a correct password: verifications run one at
+	// a time, and the failure-driven delay is served while holding the slot,
+	// so the global guess rate is at most one per (delay + bcrypt time) no
+	// matter how many clients or connections the attacker has. The queue is
+	// bounded; an overflowing request is turned away without counting.
 	select {
 	case h.verifySem <- struct{}{}:
-		defer func() { <-h.verifySem }()
-	case <-r.Context().Done():
+	default:
+		if h.waiting.Add(1) > maxWaiting {
+			h.waiting.Add(-1)
+			h.limiter.Release(key, now)
+			http.Error(w, "too many attempts, try again later", http.StatusTooManyRequests)
+			return
+		}
+		select {
+		case h.verifySem <- struct{}{}:
+			h.waiting.Add(-1)
+		case <-r.Context().Done():
+			h.waiting.Add(-1)
+			h.limiter.Release(key, now)
+			return
+		}
+	}
+	defer func() { <-h.verifySem }()
+	h.sleep(r.Context(), h.pacer.Delay(h.now()))
+	if r.Context().Err() != nil {
+		h.limiter.Release(key, now)
 		return
 	}
 	if !h.verify(h.passwordHash, body.Password) {
@@ -116,8 +141,8 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 }
 
 // clientKey identifies the caller for rate limiting: the address for IPv4,
-// the /64 prefix for IPv6 (one subscriber typically owns a whole /64, so
-// per-address keys would be free to rotate).
+// the /56 prefix for IPv6 (a subscriber owns at least a /64 and often a /56,
+// so finer keys would be free to rotate).
 // RemoteAddr only; add X-Forwarded-For parsing if KubeMaze ever runs behind a
 // proxy that terminates many clients on one address.
 func clientKey(r *http.Request) string {
@@ -131,7 +156,7 @@ func clientKey(r *http.Request) string {
 	}
 	ip = ip.Unmap()
 	if ip.Is6() {
-		if p, err := ip.Prefix(64); err == nil {
+		if p, err := ip.Prefix(56); err == nil {
 			return p.String()
 		}
 	}
