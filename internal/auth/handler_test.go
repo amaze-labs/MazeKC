@@ -3,16 +3,21 @@
 package auth
 
 import (
+	"context"
 	"fmt"
+	"golang.org/x/crypto/bcrypt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func testHandler(t *testing.T) (*http.ServeMux, string) {
 	t.Helper()
-	hash, err := HashPassword("hunter2")
+	hash, err := HashPasswordWithCost("hunter2", bcrypt.MinCost)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,20 +109,78 @@ func TestSuccessfulLoginsNotCounted(t *testing.T) {
 	}
 }
 
-func TestGlobalLimitAcrossClients(t *testing.T) {
-	mux, _ := testHandler(t)
-	// 31 failures from 31 different IPv4 clients, none over the per-client limit.
-	for i := 0; i < 31; i++ {
-		req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"nope"}`))
-		req.RemoteAddr = fmt.Sprintf("10.0.0.%d:1", i+1)
-		mux.ServeHTTP(httptest.NewRecorder(), req)
+func TestGlobalFailuresPaceButNeverBlockOwner(t *testing.T) {
+	hash, _ := HashPasswordWithCost("hunter2", bcrypt.MinCost)
+	h := NewHandler(hash, testSessions(t))
+	var slept []time.Duration
+	h.sleep = func(_ context.Context, d time.Duration) { slept = append(slept, d) }
+	mux := http.NewServeMux()
+	h.Mount(mux)
+	login := func(addr, pw string) int {
+		req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"`+pw+`"}`))
+		req.RemoteAddr = addr
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec.Code
 	}
-	req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"hunter2"}`))
-	req.RemoteAddr = "10.9.9.9:1"
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusTooManyRequests {
-		t.Errorf("status = %d, want 429 once the account-wide limit is hit", rec.Code)
+	// 100 failures, each from its own /64.
+	for i := 0; i < 100; i++ {
+		if c := login(fmt.Sprintf("[2001:db8:%x::1]:1", i+1), "nope"); c != http.StatusUnauthorized {
+			t.Fatalf("failure %d: status %d, want 401", i, c)
+		}
+	}
+	slept = nil
+	if c := login("203.0.113.9:1", "hunter2"); c != http.StatusNoContent {
+		t.Fatalf("owner's correct password: status %d, want 204", c)
+	}
+	if len(slept) != 1 || slept[0] != 5*time.Second {
+		t.Errorf("sleeps = %v, want one 5s pacing delay", slept)
+	}
+}
+
+func TestConcurrentGuessesLimitedPerKey(t *testing.T) {
+	h := NewHandler("unused", testSessions(t))
+	h.sleep = func(context.Context, time.Duration) {}
+	var verifies, inFlight, maxInFlight atomic.Int32
+	h.verify = func(string, string) bool {
+		n := inFlight.Add(1)
+		for {
+			m := maxInFlight.Load()
+			if n <= m || maxInFlight.CompareAndSwap(m, n) {
+				break
+			}
+		}
+		verifies.Add(1)
+		time.Sleep(5 * time.Millisecond)
+		inFlight.Add(-1)
+		return false
+	}
+	mux := http.NewServeMux()
+	h.Mount(mux)
+	var wg sync.WaitGroup
+	var tooMany atomic.Int32
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"nope"}`))
+			req.RemoteAddr = "1.2.3.4:1"
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code == http.StatusTooManyRequests {
+				tooMany.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if v := verifies.Load(); v != 5 {
+		t.Errorf("%d verifications ran, want exactly 5 (the per-key limit)", v)
+	}
+	if tooMany.Load() != 15 {
+		t.Errorf("%d requests got 429, want 15", tooMany.Load())
+	}
+	if m := maxInFlight.Load(); m != 1 {
+		t.Errorf("max concurrent verifications = %d, want 1", m)
 	}
 }
 

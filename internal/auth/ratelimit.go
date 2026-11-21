@@ -22,19 +22,37 @@ func NewLimiter(max int, window time.Duration) *Limiter {
 	return &Limiter{max: max, window: window, hits: map[string][]time.Time{}}
 }
 
-// Blocked reports whether key has used up its failures in the window.
-func (l *Limiter) Blocked(key string, now time.Time) bool {
+// Reserve atomically claims an attempt slot for key: it refuses when the key
+// is already at its limit, otherwise records the attempt as pending. Checking
+// and recording under one lock is what stops parallel requests from all
+// passing the check before any failure is counted. The caller must Release the
+// slot if the attempt turns out to be a success; keeping it counts a failure.
+func (l *Limiter) Reserve(key string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.recent(key, now)) >= l.max
+	kept := l.recent(key, now)
+	if len(kept) >= l.max {
+		return false
+	}
+	l.hits[key] = append(kept, now)
+	l.sweep(now)
+	return true
 }
 
-// Fail records a failed attempt by key.
-func (l *Limiter) Fail(key string, now time.Time) {
+// Release discards a slot taken by Reserve at now (a successful attempt).
+func (l *Limiter) Release(key string, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.hits[key] = append(l.recent(key, now), now)
-	l.sweep(now)
+	hits := l.hits[key]
+	for i, t := range hits {
+		if t.Equal(now) {
+			l.hits[key] = append(hits[:i], hits[i+1:]...)
+			break
+		}
+	}
+	if len(l.hits[key]) == 0 {
+		delete(l.hits, key)
+	}
 }
 
 // recent drops expired timestamps of key and returns the rest.
@@ -66,61 +84,51 @@ func (l *Limiter) sweep(now time.Time) {
 	l.lastSweep = now
 }
 
-// GlobalLimiter guards the single account across all clients: after max
-// failures in a window it blocks, and every further failure after a block
-// doubles the block (capped), so a distributed guess can't go on at a steady
-// rate. A success resets the backoff.
-type GlobalLimiter struct {
-	mu           sync.Mutex
-	max          int
-	window       time.Duration
-	base, cap    time.Duration
-	failures     []time.Time
-	strikes      int
-	blockedUntil time.Time
+// Pacer slows password verification down as failures pile up across all
+// clients, without ever refusing one: a distributed guesser is throttled to a
+// trickle while the owner's correct password still gets through, just later.
+// The delay is step per failure seen in the window, capped, and so decays back
+// to zero as the failures age out.
+type Pacer struct {
+	mu       sync.Mutex
+	window   time.Duration
+	step     time.Duration
+	cap      time.Duration
+	failures []time.Time
 }
 
-// NewGlobalLimiter blocks after max failures within window; blocks last base,
-// then double each time, up to cap.
-func NewGlobalLimiter(max int, window, base, cap time.Duration) *GlobalLimiter {
-	return &GlobalLimiter{max: max, window: window, base: base, cap: cap}
+// NewPacer builds a Pacer adding step of delay per recent failure, up to cap.
+func NewPacer(window, step, cap time.Duration) *Pacer {
+	return &Pacer{window: window, step: step, cap: cap}
 }
 
-// Blocked reports whether logins are currently refused.
-func (g *GlobalLimiter) Blocked(now time.Time) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return now.Before(g.blockedUntil)
+// Fail records a failed verification.
+func (p *Pacer) Fail(now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.prune(now)
+	p.failures = append(p.failures, now)
 }
 
-// Fail records a failed login.
-func (g *GlobalLimiter) Fail(now time.Time) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	cutoff := now.Add(-g.window)
-	kept := g.failures[:0]
-	for _, t := range g.failures {
+// Delay is how long to wait before verifying a password now.
+func (p *Pacer) Delay(now time.Time) time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.prune(now)
+	d := time.Duration(len(p.failures)) * p.step
+	if d > p.cap {
+		d = p.cap
+	}
+	return d
+}
+
+func (p *Pacer) prune(now time.Time) {
+	cutoff := now.Add(-p.window)
+	kept := p.failures[:0]
+	for _, t := range p.failures {
 		if t.After(cutoff) {
 			kept = append(kept, t)
 		}
 	}
-	g.failures = append(kept, now)
-	if len(g.failures) > g.max {
-		d := g.base
-		for i := 0; i < g.strikes && d < g.cap; i++ {
-			d *= 2
-		}
-		if d > g.cap {
-			d = g.cap
-		}
-		g.strikes++
-		g.blockedUntil = now.Add(d)
-	}
-}
-
-// Success clears the backoff.
-func (g *GlobalLimiter) Success() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.strikes = 0
+	p.failures = kept
 }

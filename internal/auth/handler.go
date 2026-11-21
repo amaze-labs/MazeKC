@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -14,8 +15,14 @@ import (
 type Handler struct {
 	passwordHash string
 	sessions     *Sessions
-	limiter      *Limiter       // failed logins per client
-	global       *GlobalLimiter // failed logins for the account, all clients
+	limiter      *Limiter      // failed logins per client
+	pacer        *Pacer        // account-wide delay that grows with recent failures
+	verifySem    chan struct{} // one bcrypt verification at a time
+
+	// Seams for tests.
+	now    func() time.Time
+	sleep  func(ctx context.Context, d time.Duration)
+	verify func(hash, password string) bool
 }
 
 // NewHandler builds the auth endpoints for the single application password.
@@ -24,7 +31,11 @@ func NewHandler(passwordHash string, sessions *Sessions) *Handler {
 		passwordHash: passwordHash,
 		sessions:     sessions,
 		limiter:      NewLimiter(5, 15*time.Minute),
-		global:       NewGlobalLimiter(30, 15*time.Minute, time.Minute, time.Hour),
+		pacer:        NewPacer(time.Minute, 100*time.Millisecond, 5*time.Second),
+		verifySem:    make(chan struct{}, 1),
+		now:          time.Now,
+		sleep:        sleepCtx,
+		verify:       VerifyPassword,
 	}
 }
 
@@ -39,27 +50,55 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
-	now := time.Now()
+	now := h.now()
 	key := clientKey(r)
-	if h.limiter.Blocked(key, now) || h.global.Blocked(now) {
+	// Claim the slot before the slow work: see Limiter.Reserve.
+	if !h.limiter.Reserve(key, now) {
 		http.Error(w, "too many attempts, try again later", http.StatusTooManyRequests)
 		return
 	}
+	success := false
+	defer func() {
+		if success {
+			h.limiter.Release(key, now)
+		}
+	}()
 	var body struct{ Password string }
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	if !VerifyPassword(h.passwordHash, body.Password) {
-		h.limiter.Fail(key, now)
-		h.global.Fail(now)
+	// Pacing, never refusal: an account-wide failure burst delays every
+	// verification, so an attacker can't lock the owner out, only slow
+	// themselves. One verification at a time bounds the bcrypt CPU.
+	h.sleep(r.Context(), h.pacer.Delay(now))
+	select {
+	case h.verifySem <- struct{}{}:
+		defer func() { <-h.verifySem }()
+	case <-r.Context().Done():
+		return
+	}
+	if !h.verify(h.passwordHash, body.Password) {
+		h.pacer.Fail(h.now())
 		http.Error(w, "invalid password", http.StatusUnauthorized)
 		return
 	}
-	h.global.Success()
-	tok, exp := h.sessions.Issue(now)
+	success = true
+	tok, exp := h.sessions.Issue(h.now())
 	h.sessions.SetCookie(w, tok, exp)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+	}
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {

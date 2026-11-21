@@ -15,10 +15,16 @@ const bcryptCost = 12
 
 // HashPassword returns an encoded bcrypt hash suitable for KUBEMAZE_PASSWORD_HASH.
 func HashPassword(password string) (string, error) {
+	return HashPasswordWithCost(password, bcryptCost)
+}
+
+// HashPasswordWithCost is HashPassword with an explicit bcrypt cost; tests use
+// bcrypt.MinCost, production keeps the default.
+func HashPasswordWithCost(password string, cost int) (string, error) {
 	if password == "" {
 		return "", errors.New("password is empty")
 	}
-	h, err := bcrypt.GenerateFromPassword([]byte(password), bcryptCost)
+	h, err := bcrypt.GenerateFromPassword([]byte(password), cost)
 	if err != nil {
 		return "", err
 	}
