@@ -1,0 +1,19 @@
+services:
+  kubemaze:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        VERSION: ${KUBEMAZE_VERSION:-dev}
+    image: kubemaze:${KUBEMAZE_VERSION:-dev}
+    ports:
+      - "8080:8080"
+    environment:
+      KUBEMAZE_CONFIG: /etc/kubemaze/config.yaml
+      KUBEMAZE_PASSWORD_HASH: ${KUBEMAZE_PASSWORD_HASH:?run "kubemaze hash" and export it}
+      KUBEMAZE_SESSION_KEY: ${KUBEMAZE_SESSION_KEY:?run "openssl rand -base64 32" and export it}
+      KUBEMAZE_SECURE_COOKIE: ${KUBEMAZE_SECURE_COOKIE:-}
+    volumes:
+      - ../config.yaml:/etc/kubemaze/config.yaml:ro
+      - ../kubeconfigs:/etc/kubemaze/kubeconfigs:ro
+    restart: unless-stopped

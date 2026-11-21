@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeConfig(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestLoadValid(t *testing.T) {
+	t.Setenv("KC_DIR", "/etc/kubemaze/kubeconfigs")
+	cfg, err := Load(writeConfig(t, `
+clusters:
+  - name: homelab
+    kubeconfig: ${KC_DIR}/homelab.yaml
+    context: homelab-admin
+    color: "#7b61ff"
+  - name: here
+    inCluster: true
+secrets:
+  revealValues: true
+`))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Listen != ":8080" {
+		t.Errorf("Listen = %q, want default :8080", cfg.Listen)
+	}
+	if len(cfg.Clusters) != 2 {
+		t.Fatalf("got %d clusters, want 2", len(cfg.Clusters))
+	}
+	a, b := cfg.Clusters[0], cfg.Clusters[1]
+	if a.Kubeconfig != "/etc/kubemaze/kubeconfigs/homelab.yaml" || a.Context != "homelab-admin" || a.Color != "#7b61ff" {
+		t.Errorf("cluster 0 = %+v", a)
+	}
+	if !b.InCluster || b.Color != "#8b93a7" {
+		t.Errorf("cluster 1 = %+v, want inCluster with default color", b)
+	}
+	if !cfg.Secrets.RevealValues {
+		t.Error("RevealValues = false, want true")
+	}
+}
+
+func TestLoadSecretsDefaultOff(t *testing.T) {
+	cfg, err := Load(writeConfig(t, "clusters:\n  - name: a\n    inCluster: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Secrets.RevealValues {
+		t.Error("RevealValues must default to false")
+	}
+}
+
+func TestLoadRejectsUnknownKey(t *testing.T) {
+	_, err := Load(writeConfig(t, "clusterz:\n  - name: a\n"))
+	if err == nil || !strings.Contains(err.Error(), "clusterz") {
+		t.Fatalf("err = %v, want one naming clusterz", err)
+	}
+}
+
+func TestLoadRejectsBadName(t *testing.T) {
+	_, err := Load(writeConfig(t, "clusters:\n  - name: Home\n    inCluster: true\n"))
+	if err == nil || !strings.Contains(err.Error(), "Home") {
+		t.Fatalf("err = %v, want one naming Home", err)
+	}
+}
+
+func TestLoadRejectsDuplicateName(t *testing.T) {
+	_, err := Load(writeConfig(t, "clusters:\n  - name: a\n    inCluster: true\n  - name: a\n    inCluster: true\n"))
+	if err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("err = %v, want a duplicate error", err)
+	}
+}
+
+func TestLoadRequiresNoClusters(t *testing.T) {
+	if _, err := Load(writeConfig(t, "listen: ':9000'\n")); err == nil {
+		t.Fatal("want an error when no cluster is defined")
+	}
+}
+
+func TestLoadRequiresKubeconfigOrInCluster(t *testing.T) {
+	for name, body := range map[string]string{
+		"neither": "clusters:\n  - name: a\n",
+		"both":    "clusters:\n  - name: a\n    kubeconfig: /k.yaml\n    inCluster: true\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(writeConfig(t, body))
+			if err == nil || !strings.Contains(err.Error(), `"a"`) {
+				t.Fatalf("err = %v, want one naming cluster a", err)
+			}
+		})
+	}
+}
+
+func TestLoadMissingEnv(t *testing.T) {
+	_, err := Load(writeConfig(t, "clusters:\n  - name: a\n    kubeconfig: ${NOPE}\n"))
+	if err == nil || !strings.Contains(err.Error(), "NOPE") {
+		t.Fatalf("err = %v, want one naming NOPE", err)
+	}
+}
+
+func TestLoadJoinsErrors(t *testing.T) {
+	_, err := Load(writeConfig(t, "clusters:\n  - name: first\n  - name: second\n"))
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, want := range []string{"first", "second"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, missing %s", err, want)
+		}
+	}
+}
+
+func TestLoadMissingFile(t *testing.T) {
+	if _, err := Load(filepath.Join(t.TempDir(), "nope.yaml")); err == nil {
+		t.Fatal("want an error")
+	}
+}
