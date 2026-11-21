@@ -1,0 +1,142 @@
+# KubeMaze — design
+
+Date: 2026-11-22. Status: approved direction (A, hybrid cache); details marked *(call)* were settled by Claude and can be revisited.
+
+## Intent
+
+A self-hosted, **mobile-first PWA to watch several Kubernetes clusters from one screen**: every cluster's state, its nodes and capacity, every resource and its status, with logs and YAML. **Read-only.** Inspired by Nautik (iOS); the closest sibling in the Maze Labs family is MazeCD (several ArgoCD instances, triage with one hand). The project will become public, like the rest of Maze Labs.
+
+### Goals
+- One aggregated view of all clusters, worst first: what is failing, where, why.
+- Drill down cluster → category → kind → object, for *every* resource type the API server offers (built-ins and CRDs).
+- Object detail: status in words, facts, containers, conditions, owners and related objects, events, YAML, pod logs (current and previous run).
+- Live: changes arrive without pulling to refresh.
+- One small image, one binary, one config file, a login done once.
+
+### Non-goals (for now)
+- Any write: no scale, restart, delete, exec, port-forward, edit. The code has no mutating call.
+- Metrics history and charts: only the instantaneous value from metrics-server.
+- Multiple users, roles, OIDC.
+- Helm releases, ArgoCD integration, cost, alerting.
+
+### Anti-goals
+- Leaking secrets: a stolen session or a lost phone must not hand over every Secret of every cluster.
+- A heavy server: caching every object of every cluster in RAM.
+- Kubeconfigs or tokens ever reaching the browser.
+
+## Approaches considered
+
+- **A. Hybrid cache (chosen).** Per cluster, typed informers always keep the triage set in memory (nodes, namespaces, pods, events, Deployments, StatefulSets, DaemonSets, Jobs, CronJobs); every other kind is listed on demand and followed by a dynamic informer while someone looks at it, reaped when idle. Clusters and Attention are instant and live, memory stays bounded.
+- B. Pure proxy: simplest, but the aggregated screens would list every pod of every cluster on each open, slow over remote links, and the Attention badge could not update itself.
+- C. Cache everything: uniform and instant, but RAM grows with ConfigMaps, Secrets and CRDs of every cluster and keeps every Secret in memory.
+
+## Decided by the maintainer
+- Public project eventually; private repo `amaze-labs/KubeMaze` for now, commits straight to `main`, no push until told.
+- Central backend holding the kubeconfigs, written in Go, small image.
+- Secrets: keys and sizes only; values can be revealed one at a time **only** when the config enables it (`secrets.revealValues`, off by default).
+- Metrics: instantaneous (metrics-server), no history.
+- Approach A.
+
+## Architecture
+
+One Go binary (`kubemaze`) in one distroless container: serves the JSON API, an SSE stream and the embedded PWA (`internal/web/dist`). Same shape as MazeCD.
+
+```
+phone/desktop PWA ──HTTPS──► kubemaze ──client-go──► cluster A API server
+   (React, SSE)               │  per cluster:          cluster B API server
+                              │   typed informers (triage set, always on)
+                              │   dynamic informers (on demand, idle-reaped)
+                              │   health probe /version every 15 s
+                              │   metrics-server poll every 30 s
+```
+
+### Stack *(call: same as MazeCD)*
+- Go (version as MazeCD), `k8s.io/client-go` + `k8s.io/apimachinery` (Apache-2.0, AGPL-compatible) — `clientcmd` handles every kubeconfig auth form (certs, tokens, exec plugins). `golang.org/x/crypto` (bcrypt), `golang.org/x/term`, `gopkg.in/yaml.v3`. `CGO_ENABLED=0`, `-trimpath -ldflags "-s -w"`, `gcr.io/distroless/static:nonroot`.
+- PWA: React 19, Vite, TypeScript, Tailwind 4 (CSS-first tokens), TanStack Query, react-router, `vite-plugin-pwa`, `yaml`, `lucide-react`, fonts bundled with fontsource (Archivo variable, IBM Plex Mono) — nothing fetched from a CDN. Vitest + oxlint.
+- License AGPL-3.0-or-later, SPDX header on every first-party source file. Image `ghcr.io/amaze-labs/kubemaze`.
+
+### Configuration *(call)*
+`config.yaml` (path from `KUBEMAZE_CONFIG`, default `/etc/kubemaze/config.yaml`), `${VAR}` expanded from the environment, unset variable = startup error, unknown keys = startup error.
+
+```yaml
+listen: ":8080"
+clusters:
+  - name: homelab            # [a-z0-9-]+, unique, used in URLs
+    kubeconfig: /etc/kubemaze/kubeconfigs/homelab.yaml
+    context: homelab-admin   # optional, default = current-context
+    color: "#7b61ff"         # optional
+  - name: here
+    inCluster: true          # the cluster KubeMaze runs in, via its ServiceAccount
+secrets:
+  revealValues: false
+```
+Environment: `KUBEMAZE_CONFIG`, `KUBEMAZE_PASSWORD_HASH` (bcrypt, from `kubemaze hash`), `KUBEMAZE_SESSION_KEY` (≥32 bytes, base64), `KUBEMAZE_SECURE_COOKIE` (default true; false only for localhost dev). Subcommands: `serve` (default), `hash`, `check` (validate config and exit), `version`.
+
+### Auth *(call: port MazeCD's `internal/auth`)*
+One password (bcrypt hash in env), HttpOnly signed session cookie with the session key, login rate limit, same-origin checks. `/healthz` and `/api/version` unauthenticated; everything else requires the session.
+
+### Cluster access and the read-only guarantee
+- The code only uses `get`, `list`, `watch` and `pods/log`. Docs ship a `kubemaze-reader` ClusterRole (`get/list/watch` on `*.*`, `get` on `pods/log`) and a ServiceAccount + token recipe for remote clusters.
+- Missing permissions are not fatal: a kind the user cannot list shows as "no access" (403), the rest keeps working.
+
+### Backend packages
+- `cmd/kubemaze` — flags, subcommands, signals. Thin.
+- `internal/config` — schema, defaults, `${VAR}`, validation (all errors joined).
+- `internal/auth` — from MazeCD.
+- `internal/cluster` — `Manager` (all clusters) and `Cluster` (one connection): rest.Config from kubeconfig/in-cluster, discovery (refreshed every 10 min and on demand), typed `SharedInformerFactory` for the triage set with a transform that drops `managedFields`, health probe (`/version`, 5 s timeout, every 15 s → reachable, latency, version, last error, last seen), metrics poll (`metrics.k8s.io/v1beta1` nodes every 30 s; absent = usage null), on-demand dynamic informers keyed by GVR with a lease (each list/detail request renews it; idle 5 min → stopped). Every informer change is reported to a change bus.
+- `internal/status` — pure functions: object → `Status` for every built-in kind that has a meaningful state, plus a generic fallback (conditions `Ready`/`Available`, `status.phase`) for CRDs. Also the per-kind list columns and detail facts. Heavily unit-tested.
+- `internal/api` — HTTP handlers (below), SSE stream, secret redaction, logs.
+- `internal/server` — route table, security headers (strict CSP like MazeCD), no-store on `/api`.
+- `internal/web` — embedded PWA, SPA fallback, cache headers.
+
+### Status model
+```ts
+type State = 'ok' | 'progress' | 'warn' | 'bad' | 'done' | 'unknown'
+interface Status { state: State; label: string; reason?: string; message?: string }
+```
+- Pod: `bad` for CrashLoopBackOff, ImagePullBackOff/ErrImagePull, CreateContainerConfigError, OOMKilled-last-and-waiting, Failed/Error, Running-but-not-ready for > 2 min; `warn` for Pending (reason from conditions/events, e.g. Unschedulable, FailedMount), Unknown node; `progress` for ContainerCreating/PodInitializing/Terminating; `done` for Succeeded; `ok` Running and ready. Label = the most specific reason (`CrashLoopBackOff`, `Not ready`, `Pending`, `Running`, `Completed`).
+- Deployment/StatefulSet/DaemonSet: `bad` when available < desired and not progressing (or ProgressDeadlineExceeded), `progress` while rolling out, `ok` Available, `done`/`unknown` for scaled to 0 (`label: Scaled to 0`, state `unknown`).
+- Job: `progress` running, `done` complete, `bad` failed. CronJob: `ok` scheduled, `unknown` suspended, `bad` when its last job failed.
+- Node: `bad` NotReady, `warn` any pressure or cordoned (`SchedulingDisabled`), `ok` Ready.
+- PVC: `ok` Bound, `warn` Pending, `bad` Lost. PV similar. Service: `ok`, `warn` when a selector matches no ready endpoint (on detail only). Namespace: `progress` Terminating. Generic: Ready/Available condition True → ok, False → bad; phase mapping; else `unknown` with label `—`.
+
+### API (JSON, all under `/api`, session required unless noted)
+Resource refs in URLs: `group` is `core` for the core group; cluster-scoped objects use namespace `_`.
+
+```ts
+interface ResourceRef { group: string; version: string; resource: string; kind: string; namespace?: string; name: string }
+interface Event { cluster: string; type: 'Normal'|'Warning'; reason: string; message: string; count: number; firstSeen: string; lastSeen: string; object: ResourceRef }
+interface Quantity { used: number|null; allocatable: number; requested: number }   // cpu in cores, memory in bytes
+interface ClusterSummary {
+  name: string; color: string; context?: string; reachable: boolean; synced: boolean
+  error?: string; lastSeen?: string; latencyMs?: number; version?: string; distribution?: string  // "k3s", "k8s", "eks"…
+  nodes: { total: number; ready: number }
+  pods: { total: number; running: number; pending: number; failing: number; completed: number }
+  namespaces: number
+  usage: { cpu: Quantity; memory: Quantity; pods: { used: number; allocatable: number } } | null
+  issues: number; topIssue?: { ref: ResourceRef; status: Status }
+}
+```
+- `GET /healthz` (no auth) → `{status:"ok", version}`. `GET /api/version` (no auth) → `{version}`. `POST /api/login {password}`, `POST /api/logout`, `GET /api/session` — as MazeCD.
+- `GET /api/clusters` → `{clusters: ClusterSummary[]}` (config order; the PWA sorts worst first).
+- `GET /api/clusters/{c}/overview` → `{cluster: ClusterSummary, nodes: Node[], categories: Category[], warnings: Event[]}` where `Node = {name, roles[], status, cpu: Quantity, memory: Quantity, pods, version, info}` (`info` = short line such as `nvidia.com/gpu 1`), `Category = {id: 'workloads'|'network'|'config'|'storage'|'cluster'|'custom', count, failing, pending}`, warnings = Warning events of the last hour, newest first, max 20.
+- `GET /api/clusters/{c}/kinds` → `{kinds: Kind[]}`, `Kind = {group, version, resource, kind, namespaced, category, count: number|null, issues: number|null}` — every listable+watchable resource from discovery, preferred version only, subresources excluded, `events` excluded (own screen). Counts known for cached kinds.
+- `GET /api/clusters/{c}/r/{g}/{v}/{res}?namespace=` → `{kind, namespaced, columns: {id,label}[], items: Item[], live: boolean, forbidden?: boolean}`, `Item = {name, namespace?, status, created, cells: Record<string,string>, hint?}` (`hint` = the one-line why, e.g. `14 restarts`, `FailedMount`). Per-kind columns *(call)*: Pod ready/restarts/node/age; Deployment ready/image/age; StatefulSet & DaemonSet ready/age; Job completions/duration; CronJob schedule/last run; Service type/cluster IP/ports; Ingress hosts/class; PVC capacity/class/volume; PV capacity/claim; Node roles/version; Namespace age; ConfigMap/Secret keys count; generic: age.
+- `GET /api/clusters/{c}/r/{g}/{v}/{res}/{ns}/{name}` → `{ref, status, created, object, facts: {label, value, ref?}[], owners: ResourceRef[], related: {rel, ref, status?}[], containers?: Container[], conditions: {type, status, reason?, message?, good: boolean}[], events: Event[], secret?: {keys: {name, bytes}[], revealable: boolean}, usage?: {container: string, cpu: number, memory: number}[]}`. `object` has `managedFields` removed; for Secrets `data`/`stringData` values are replaced by `"<redacted: N bytes>"` and the `kubectl.kubernetes.io/last-applied-configuration` annotation is removed (it carries the data). `Container = {name, init, image, state: Status, ready, restarts, lastTermination?: {reason, exitCode, startedAt, finishedAt}, requests: {cpu?, memory?}, limits: {cpu?, memory?}}`. Owners: walked up `ownerReferences` (Pod → ReplicaSet → Deployment). Related *(call)*: Pod → Services selecting it, PVCs, ConfigMaps/Secrets it mounts, its Node; Deployment → ReplicaSets, Pods; Service → selected Pods; PVC → PV and Pods using it.
+- `GET /api/clusters/{c}/r/core/v1/secrets/{ns}/{name}/reveal?key=` → `{value}` only when `secrets.revealValues`; otherwise 403. Never cached, `no-store`.
+- `GET /api/clusters/{c}/logs/{ns}/{pod}?container=&previous=1&tail=500` → `{lines: {ts, text}[], truncated}`. `GET …/logs/{ns}/{pod}/stream?container=` → SSE `line` events (follow). Logs are the only pod subresource used.
+- `GET /api/attention` → `{items: {cluster, ref, status, since?}[], unreachable: {cluster, error, lastSeen}[]}` — every triage object in `bad`/`warn` (pods pending under 1 min excluded), worst first.
+- `GET /api/events?cluster=&type=Warning|all` → `{events: Event[]}` newest first, max 300, from the cached events.
+- `GET /api/search?q=` → `{results: {cluster, ref, status}[]}` (max 50) over the cached kinds of every cluster plus namespaces and nodes.
+- `GET /api/stream` → SSE. `event: clusters` (any summary/attention change, debounced 1 s) and `event: changed` with `{cluster, group, version, resource, namespace}` (debounced per key 1 s). The PWA turns them into TanStack Query invalidations; payloads are never diffs. Heartbeat comment every 25 s. The PWA closes the stream while hidden.
+
+### PWA
+Screens as rendered on the Doop canvas *KubeMaze*: 01 Clusters, 02 Cluster, 03 Workloads › Pods (kind chips), 04 Object detail (Overview · YAML · Events · Logs for pods), 05 Logs, 06 Desktop three-pane (≥1024 px: clusters + categories rail, list, detail). Tabs: Clusters · Attention · Search · Events · Settings. Settings: theme auto/light/dark, the configured clusters (read-only), version, sign out. Light and dark themes with the family tokens (see `CLAUDE.md`), brand violet `#9b87ff` only on logo and current-tab marker. Logo A ("Hub"). Namespace picker per cluster (remembered per cluster in localStorage). Offline: app shell cached; data shows "offline" instead of stale numbers presented as live.
+
+### Dev and tests
+- Go unit tests with client-go fakes for status, summaries, redaction, attention, config, auth.
+- `dev/` harness *(call)*: a disposable k3s in Docker (`dev/k3s/compose.yaml`, two clusters on different ports) seeded with **invented** workloads (`dev/k3s/seed/`) including a crash-looping pod, a pending pod, a failing job, a degraded deployment and a CRD; a script writes their kubeconfigs and a `dev/config.yaml`. Screenshots for the README come from there, never from a real cluster.
+- PWA: Vitest for the pure helpers (formatting, sorting, status mapping), Playwright walk-through of every screen at phone and desktop size.
+
+## Left to the builder
+Exact visual details within the canvas; per-kind columns beyond the list above; how much of `related` each kind gets in v1; CI workflows (copied from MazeCD, not exercised until the first push).
