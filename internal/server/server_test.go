@@ -3,12 +3,13 @@
 package server
 
 import (
-	"golang.org/x/crypto/bcrypt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/amaze-labs/KubeMaze/internal/auth"
 )

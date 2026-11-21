@@ -5,7 +5,6 @@ package auth
 import (
 	"context"
 	"fmt"
-	"golang.org/x/crypto/bcrypt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 func testHandler(t *testing.T) (*http.ServeMux, string) {
@@ -184,7 +185,7 @@ func TestConcurrentGuessesLimitedPerKey(t *testing.T) {
 	}
 }
 
-func TestIPv6ClientsGroupedBy64(t *testing.T) {
+func TestIPv6ClientsGroupedBy56(t *testing.T) {
 	mux, _ := testHandler(t)
 	for i := 0; i < 5; i++ {
 		req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"nope"}`))
@@ -192,25 +193,25 @@ func TestIPv6ClientsGroupedBy64(t *testing.T) {
 		mux.ServeHTTP(httptest.NewRecorder(), req)
 	}
 	same := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"hunter2"}`))
-	same.RemoteAddr = "[2001:db8:1:2:ffff::9]:1"
+	same.RemoteAddr = "[2001:db8:1:ff:ffff::9]:1"
 	if rec := httptest.NewRecorder(); func() int { mux.ServeHTTP(rec, same); return rec.Code }() != http.StatusTooManyRequests {
-		t.Error("another address in the same /64 must share the limit")
+		t.Error("another address in the same /56 must share the limit")
 	}
 	other := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"hunter2"}`))
-	other.RemoteAddr = "[2001:db8:1:3::1]:1"
+	other.RemoteAddr = "[2001:db8:2:3::1]:1"
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, other)
 	if rec.Code != http.StatusNoContent {
-		t.Errorf("a different /64 was blocked: %d", rec.Code)
+		t.Errorf("a different /56 was blocked: %d", rec.Code)
 	}
 }
 
 func TestClientKey(t *testing.T) {
 	for addr, want := range map[string]string{
-		"1.2.3.4:5":                 "1.2.3.4",
-		"[2001:db8:1:2::7]:5":       "2001:db8:1:2::/64",
-		"[::ffff:1.2.3.4]:5":        "1.2.3.4",
-		"[2001:db8:1:2:aa:bb::1]:5": "2001:db8:1:2::/64",
+		"1.2.3.4:5":                  "1.2.3.4",
+		"[2001:db8:1:2::7]:5":        "2001:db8:1::/56",
+		"[::ffff:1.2.3.4]:5":         "1.2.3.4",
+		"[2001:db8:1:ff:aa:bb::1]:5": "2001:db8:1::/56",
 	} {
 		r := httptest.NewRequest("GET", "/", nil)
 		r.RemoteAddr = addr
@@ -228,5 +229,86 @@ func TestLogoutClearsCookie(t *testing.T) {
 	}
 	if !strings.Contains(rec.Header().Get("Set-Cookie"), "Max-Age=0") {
 		t.Errorf("cookie not cleared: %q", rec.Header().Get("Set-Cookie"))
+	}
+}
+
+func TestPacedVerificationsAreSerialised(t *testing.T) {
+	h := NewHandler("unused", testSessions(t))
+	var mu sync.Mutex
+	var events []string
+	sleeping := make(chan struct{}, 2)
+	release := make(chan struct{})
+	h.sleep = func(context.Context, time.Duration) {
+		mu.Lock()
+		events = append(events, "sleep")
+		mu.Unlock()
+		sleeping <- struct{}{}
+		<-release
+	}
+	h.verify = func(string, string) bool {
+		mu.Lock()
+		events = append(events, "verify")
+		mu.Unlock()
+		return false
+	}
+	mux := http.NewServeMux()
+	h.Mount(mux)
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"x"}`))
+			req.RemoteAddr = fmt.Sprintf("10.0.0.%d:1", i+1)
+			mux.ServeHTTP(httptest.NewRecorder(), req)
+		}()
+	}
+	<-sleeping // the first request is inside its delay, holding the slot
+	select {
+	case <-sleeping:
+		t.Fatal("the second request began its delay while the first held the slot")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if got := strings.Join(events, ","); got != "sleep,verify,sleep,verify" {
+		t.Errorf("events = %s, want sleep,verify,sleep,verify", got)
+	}
+}
+
+func TestQueueIsBounded(t *testing.T) {
+	h := NewHandler("unused", testSessions(t))
+	h.sleep = func(context.Context, time.Duration) {}
+	h.verify = func(string, string) bool { return false }
+	mux := http.NewServeMux()
+	h.Mount(mux)
+	h.verifySem <- struct{}{} // the slot is taken
+	codes := make(chan int, maxWaiting)
+	for i := 0; i < maxWaiting; i++ {
+		go func() {
+			req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"x"}`))
+			req.RemoteAddr = fmt.Sprintf("10.0.1.%d:1", i+1)
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			codes <- rec.Code
+		}()
+	}
+	for h.waiting.Load() != maxWaiting {
+		time.Sleep(time.Millisecond)
+	}
+	req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"x"}`))
+	req.RemoteAddr = "10.0.2.1:1"
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("9th waiter got %d, want 429", rec.Code)
+	}
+	<-h.verifySem // free the slot; the queued eight finish
+	for i := 0; i < maxWaiting; i++ {
+		if c := <-codes; c != http.StatusUnauthorized {
+			t.Errorf("queued request got %d, want 401", c)
+		}
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/term"
 
@@ -190,12 +191,23 @@ func runHash() error {
 	if err != nil {
 		return err
 	}
-	hash, err := auth.HashPassword(password)
+	hash, err := hashPassword(password)
 	if err != nil {
 		return err
 	}
 	fmt.Println(hash)
 	return nil
+}
+
+// minPasswordLength: with one shared password and no second factor, the
+// password is the whole defence, so refuse short ones when hashing.
+const minPasswordLength = 12
+
+func hashPassword(password string) (string, error) {
+	if n := utf8.RuneCountInString(password); n < minPasswordLength {
+		return "", fmt.Errorf("password is too short (%d characters): use at least %d", n, minPasswordLength)
+	}
+	return auth.HashPassword(password)
 }
 
 func readPassword() (string, error) {

@@ -60,3 +60,13 @@ func TestConfigPathPrecedence(t *testing.T) {
 		t.Errorf("flag: %q", p)
 	}
 }
+
+func TestHashRefusesShortPassword(t *testing.T) {
+	_, err := hashPassword("elevenchars")
+	if err == nil || !strings.Contains(err.Error(), "at least 12") {
+		t.Fatalf("err = %v, want a refusal naming the minimum", err)
+	}
+	if _, err := hashPassword("twelve-chars"); err != nil {
+		t.Errorf("12 characters refused: %v", err)
+	}
+}
