@@ -69,6 +69,21 @@ func TestLoadRejectsUnknownKey(t *testing.T) {
 	}
 }
 
+// A second YAML document would be ignored, unknown keys and all: refuse it.
+func TestLoadRejectsSecondDocument(t *testing.T) {
+	for name, second := range map[string]string{
+		"unknown key": "clusterz: []\n",
+		"reveal":      "secrets: {revealValues: true}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(writeConfig(t, "---\nclusters:\n  - name: a\n    inCluster: true\n---\n"+second))
+			if err == nil || !strings.Contains(err.Error(), "one YAML document") {
+				t.Fatalf("err = %v, want a single-document error", err)
+			}
+		})
+	}
+}
+
 func TestLoadRejectsBadName(t *testing.T) {
 	_, err := Load(writeConfig(t, "clusters:\n  - name: Home\n    inCluster: true\n"))
 	if err == nil || !strings.Contains(err.Error(), "Home") {
