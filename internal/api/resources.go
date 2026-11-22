@@ -12,8 +12,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
-	"github.com/amaze-labs/KubeMaze/internal/cluster"
-	"github.com/amaze-labs/KubeMaze/internal/status"
+	"github.com/amaze-labs/MazeKC/internal/cluster"
+	"github.com/amaze-labs/MazeKC/internal/status"
 )
 
 // Item is one row of a list. It never carries the object itself, so no

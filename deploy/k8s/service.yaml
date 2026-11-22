@@ -1,13 +1,13 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: kubemaze
-  namespace: kubemaze
+  name: mazekc
+  namespace: mazekc
   labels:
-    app.kubernetes.io/name: kubemaze
+    app.kubernetes.io/name: mazekc
 spec:
   selector:
-    app.kubernetes.io/name: kubemaze
+    app.kubernetes.io/name: mazekc
   ports:
     - name: http
       port: 80

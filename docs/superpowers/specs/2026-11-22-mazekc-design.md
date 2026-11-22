@@ -1,4 +1,4 @@
-# KubeMaze — design
+# MazeKC — design
 
 Date: 2026-11-22. Status: approved direction (A, hybrid cache); details marked *(call)* were settled by Claude and can be revisited.
 
@@ -31,7 +31,7 @@ A self-hosted, **mobile-first PWA to watch several Kubernetes clusters from one 
 - C. Cache everything: uniform and instant, but RAM grows with ConfigMaps, Secrets and CRDs of every cluster and keeps every Secret in memory.
 
 ## Decided by the maintainer
-- Public project eventually; private repo `amaze-labs/KubeMaze` for now, commits straight to `main`, no push until told.
+- Public project eventually; private repo `amaze-labs/MazeKC` for now, commits straight to `main`, no push until told.
 - Central backend holding the kubeconfigs, written in Go, small image.
 - Secrets: keys and sizes only; values can be revealed one at a time **only** when the config enables it (`secrets.revealValues`, off by default).
 - Metrics: instantaneous (metrics-server), no history.
@@ -39,10 +39,10 @@ A self-hosted, **mobile-first PWA to watch several Kubernetes clusters from one 
 
 ## Architecture
 
-One Go binary (`kubemaze`) in one distroless container: serves the JSON API, an SSE stream and the embedded PWA (`internal/web/dist`). Same shape as MazeCD.
+One Go binary (`mazekc`) in one distroless container: serves the JSON API, an SSE stream and the embedded PWA (`internal/web/dist`). Same shape as MazeCD.
 
 ```
-phone/desktop PWA ──HTTPS──► kubemaze ──client-go──► cluster A API server
+phone/desktop PWA ──HTTPS──► mazekc ──client-go──► cluster A API server
    (React, SSE)               │  per cluster:          cluster B API server
                               │   typed informers (triage set, always on)
                               │   dynamic informers (on demand, idle-reaped)
@@ -53,34 +53,34 @@ phone/desktop PWA ──HTTPS──► kubemaze ──client-go──► cluster
 ### Stack *(call: same as MazeCD)*
 - Go (version as MazeCD), `k8s.io/client-go` + `k8s.io/apimachinery` (Apache-2.0, AGPL-compatible) — `clientcmd` handles every kubeconfig auth form (certs, tokens, exec plugins). `golang.org/x/crypto` (bcrypt), `golang.org/x/term`, `gopkg.in/yaml.v3`. `CGO_ENABLED=0`, `-trimpath -ldflags "-s -w"`, `gcr.io/distroless/static:nonroot`.
 - PWA: React 19, Vite, TypeScript, Tailwind 4 (CSS-first tokens), TanStack Query, react-router, `vite-plugin-pwa`, `yaml`, `lucide-react`, fonts bundled with fontsource (Archivo variable, IBM Plex Mono) — nothing fetched from a CDN. Vitest + oxlint.
-- License AGPL-3.0-or-later, SPDX header on every first-party source file. Image `ghcr.io/amaze-labs/kubemaze`.
+- License AGPL-3.0-or-later, SPDX header on every first-party source file. Image `ghcr.io/amaze-labs/mazekc`.
 
 ### Configuration *(call)*
-`config.yaml` (path from `KUBEMAZE_CONFIG`, default `/etc/kubemaze/config.yaml`), `${VAR}` expanded from the environment, unset variable = startup error, unknown keys = startup error.
+`config.yaml` (path from `MAZEKC_CONFIG`, default `/etc/mazekc/config.yaml`), `${VAR}` expanded from the environment, unset variable = startup error, unknown keys = startup error.
 
 ```yaml
 listen: ":8080"
 clusters:
   - name: homelab            # [a-z0-9-]+, unique, used in URLs
-    kubeconfig: /etc/kubemaze/kubeconfigs/homelab.yaml
+    kubeconfig: /etc/mazekc/kubeconfigs/homelab.yaml
     context: homelab-admin   # optional, default = current-context
     color: "#7b61ff"         # optional
   - name: here
-    inCluster: true          # the cluster KubeMaze runs in, via its ServiceAccount
+    inCluster: true          # the cluster MazeKC runs in, via its ServiceAccount
 secrets:
   revealValues: false
 ```
-Environment: `KUBEMAZE_CONFIG`, `KUBEMAZE_PASSWORD_HASH` (bcrypt, from `kubemaze hash`), `KUBEMAZE_SESSION_KEY` (≥32 bytes, base64), `KUBEMAZE_SECURE_COOKIE` (default true; false only for localhost dev). Subcommands: `serve` (default), `hash`, `check` (validate config and exit), `version`.
+Environment: `MAZEKC_CONFIG`, `MAZEKC_PASSWORD_HASH` (bcrypt, from `mazekc hash`), `MAZEKC_SESSION_KEY` (≥32 bytes, base64), `MAZEKC_SECURE_COOKIE` (default true; false only for localhost dev). Subcommands: `serve` (default), `hash`, `check` (validate config and exit), `version`.
 
 ### Auth *(call: port MazeCD's `internal/auth`)*
 One password (bcrypt hash in env, checked to be a well-formed bcrypt hash at startup), HttpOnly signed session cookie with the session key, login rate limit, same-origin checks (`POST /api/login` and `/api/logout` refuse a `Sec-Fetch-Site` other than `same-origin`, else an `Origin` whose host is not the request's; SameSite=Strict covers the read API). `/healthz` and `/api/version` unauthenticated; everything else requires the session.
 
 ### Cluster access and the read-only guarantee
-- The code only uses `list`, `watch` and `pods/log`. A single object (detail, owner walk, reveal, pod usage from metrics-server) is read with a list restricted to its name (`fieldSelector=metadata.name=<name>`, in its namespace), never a GET. Docs ship a `kubemaze-reader` ClusterRole (`list/watch` on `*.*`, `get` on `pods/log`) and a ServiceAccount + token recipe for remote clusters. No wildcard `get`: on `*` it would also grant `nodes/proxy` and `pods/exec`. `list` on Secrets stays granted (values redacted by KubeMaze; an explicit role without Secrets is documented).
+- The code only uses `list`, `watch` and `pods/log`. A single object (detail, owner walk, reveal, pod usage from metrics-server) is read with a list restricted to its name (`fieldSelector=metadata.name=<name>`, in its namespace), never a GET. Docs ship a `mazekc-reader` ClusterRole (`list/watch` on `*.*`, `get` on `pods/log`) and a ServiceAccount + token recipe for remote clusters. No wildcard `get`: on `*` it would also grant `nodes/proxy` and `pods/exec`. `list` on Secrets stays granted (values redacted by MazeKC; an explicit role without Secrets is documented).
 - Missing permissions are not fatal: a kind the user cannot list shows as "no access" (403), the rest keeps working.
 
 ### Backend packages
-- `cmd/kubemaze` — flags, subcommands, signals. Thin.
+- `cmd/mazekc` — flags, subcommands, signals. Thin.
 - `internal/config` — schema, defaults, `${VAR}`, validation (all errors joined).
 - `internal/auth` — from MazeCD.
 - `internal/cluster` — `Manager` (all clusters) and `Cluster` (one connection): rest.Config from kubeconfig/in-cluster, discovery (refreshed every 10 min and on demand), typed `SharedInformerFactory` for the triage set with a transform that drops `managedFields`, health probe (`/version`, 5 s timeout, every 15 s → reachable, latency, version, last error, last seen), metrics poll (`metrics.k8s.io/v1beta1` nodes every 30 s; absent = usage null), on-demand dynamic informers keyed by GVR with a lease (each list/detail request renews it; idle 5 min → stopped). Every informer change is reported to a change bus.
@@ -132,7 +132,7 @@ interface ClusterSummary {
 - `GET /api/stream` → SSE. `event: clusters` and `event: changed` with `{cluster, group, version, resource, namespace}` (JSON `group` is `""` for core), coalesced over a 1 s window (each key at most once per window). The PWA turns them into TanStack Query invalidations; payloads are never diffs. Heartbeat comment every 25 s. The PWA closes the stream while hidden.
 
 ### PWA
-Screens as rendered on the Doop canvas *KubeMaze*: 01 Clusters, 02 Cluster, 03 Workloads › Pods (kind chips), 04 Object detail (Overview · YAML · Events · Logs for pods), 05 Logs, 06 Desktop three-pane (≥1024 px: clusters + categories rail, list, detail). Tabs: Clusters · Attention · Search · Events · Settings. Settings: theme auto/light/dark, the configured clusters (read-only), version, sign out. Light and dark themes with the family tokens (see `CLAUDE.md`), brand violet `#9b87ff` only on logo and current-tab marker. Logo A ("Hub"). Namespace picker per cluster (remembered per cluster in localStorage). Offline: app shell cached; data shows "offline" instead of stale numbers presented as live.
+Screens as rendered on the Doop canvas *MazeKC*: 01 Clusters, 02 Cluster, 03 Workloads › Pods (kind chips), 04 Object detail (Overview · YAML · Events · Logs for pods), 05 Logs, 06 Desktop three-pane (≥1024 px: clusters + categories rail, list, detail). Tabs: Clusters · Attention · Search · Events · Settings. Settings: theme auto/light/dark, the configured clusters (read-only), version, sign out. Light and dark themes with the family tokens (see `CLAUDE.md`), brand violet `#9b87ff` only on logo and current-tab marker. Logo A ("Hub"). Namespace picker per cluster (remembered per cluster in localStorage). Offline: app shell cached; data shows "offline" instead of stale numbers presented as live.
 
 ### Dev and tests
 - Go unit tests with client-go fakes for status, summaries, redaction, attention, config, auth.

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Screenshots the built PWA as served by a running KubeMaze (default
+// Screenshots the built PWA as served by a running MazeKC (default
 // http://127.0.0.1:8080, the dev harness: dev/run.sh) at phone size
 // (390×844, DPR 2) and desktop (1440×900), light and dark, into dev/shots/.
 // It signs in through the real login screen and fails on any console error,
 // which is how a CSP violation shows up.
 //
-//   KUBEMAZE_URL=http://127.0.0.1:8080 KUBEMAZE_PASSWORD=kubemaze-dev npm run shoot
+//   MAZEKC_URL=http://127.0.0.1:8080 MAZEKC_PASSWORD=mazekc-dev-pw npm run shoot
 //
 // SHOOT=<regex> takes only the screens whose name matches; SIZES=phone or
 // SIZES=desktop and SCHEMES=light or SCHEMES=dark narrow it further.
@@ -14,8 +14,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 
-const base = process.env.KUBEMAZE_URL ?? 'http://127.0.0.1:8080'
-const password = process.env.KUBEMAZE_PASSWORD ?? 'kubemaze-dev'
+const base = process.env.MAZEKC_URL ?? 'http://127.0.0.1:8080'
+const password = process.env.MAZEKC_PASSWORD ?? 'mazekc-dev-pw'
 const out = path.resolve(fileURLToPath(new URL('../../dev/shots', import.meta.url)))
 mkdirSync(out, { recursive: true })
 

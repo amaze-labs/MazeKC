@@ -63,7 +63,7 @@ export function Settings() {
       <SectionHead title="About" />
       <Card className="divide-y divide-rule">
         <div className="flex items-center justify-between px-3.5 py-3">
-          <span className="text-[14.5px]">KubeMaze</span>
+          <span className="text-[14.5px]">MazeKC</span>
           <span className="t-mono text-[12px] text-muted">{version.data ?? '…'}</span>
         </div>
         <div className="flex items-center justify-between px-3.5 py-3">

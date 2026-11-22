@@ -27,7 +27,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 	clocktesting "k8s.io/utils/clock/testing"
 
-	"github.com/amaze-labs/KubeMaze/internal/config"
+	"github.com/amaze-labs/MazeKC/internal/config"
 )
 
 var (

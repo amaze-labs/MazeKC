@@ -32,8 +32,8 @@ export default defineConfig({
       injectRegister: false,
       filename: 'sw.js',
       manifest: {
-        name: 'KubeMaze',
-        short_name: 'KubeMaze',
+        name: 'MazeKC',
+        short_name: 'MazeKC',
         description: 'Every Kubernetes cluster, read-only, on one screen',
         // The light ground, which the family leads with.
         theme_color: '#eef0f3',
@@ -61,7 +61,7 @@ export default defineConfig({
     keepGitkeep,
   ],
   define: {
-    __BUILD_VERSION__: JSON.stringify(process.env.KUBEMAZE_VERSION ?? 'dev'),
+    __BUILD_VERSION__: JSON.stringify(process.env.MAZEKC_VERSION ?? 'dev'),
   },
   build: { outDir, emptyOutDir: true },
   server: {

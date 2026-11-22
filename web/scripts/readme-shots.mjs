@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The README's pictures, into docs/images/: taken from the dev harness only
 // (backend on http://127.0.0.1:8080 with the invented seed workloads of
-// dev/k3s/seed, password kubemaze-dev), never from a real installation.
+// dev/k3s/seed, password mazekc-dev-pw), never from a real installation.
 //
 //   dev/k3s/up.sh && dev/run.sh      # in another terminal
-//   KUBEMAZE_URL=http://127.0.0.1:8080 npm run readme-shots
+//   MAZEKC_URL=http://127.0.0.1:8080 npm run readme-shots
 //
 // Phone: 390×844 at DPR 2, light and dark: Clusters, Cluster, Pods, a Pod and
 // its Logs. Desktop: 1440×900, light: the three-pane pod view. overview.png is
@@ -15,8 +15,8 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import sharp from 'sharp'
 
-const base = process.env.KUBEMAZE_URL ?? 'http://127.0.0.1:8080'
-const password = process.env.KUBEMAZE_PASSWORD ?? 'kubemaze-dev'
+const base = process.env.MAZEKC_URL ?? 'http://127.0.0.1:8080'
+const password = process.env.MAZEKC_PASSWORD ?? 'mazekc-dev-pw'
 const out = path.resolve(fileURLToPath(new URL('../../docs/images', import.meta.url)))
 mkdirSync(out, { recursive: true })
 

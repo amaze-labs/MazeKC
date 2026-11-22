@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Command kubemaze serves the KubeMaze API and PWA.
+// Command mazekc serves the MazeKC API and PWA.
 package main
 
 import (
@@ -24,18 +24,18 @@ import (
 	"golang.org/x/term"
 	"k8s.io/klog/v2"
 
-	"github.com/amaze-labs/KubeMaze/internal/api"
-	"github.com/amaze-labs/KubeMaze/internal/auth"
-	"github.com/amaze-labs/KubeMaze/internal/cluster"
-	"github.com/amaze-labs/KubeMaze/internal/config"
-	"github.com/amaze-labs/KubeMaze/internal/server"
-	"github.com/amaze-labs/KubeMaze/internal/web"
+	"github.com/amaze-labs/MazeKC/internal/api"
+	"github.com/amaze-labs/MazeKC/internal/auth"
+	"github.com/amaze-labs/MazeKC/internal/cluster"
+	"github.com/amaze-labs/MazeKC/internal/config"
+	"github.com/amaze-labs/MazeKC/internal/server"
+	"github.com/amaze-labs/MazeKC/internal/web"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-const usage = "usage: kubemaze [serve|hash|check|version] [-config path]"
+const usage = "usage: mazekc [serve|hash|check|version] [-config path]"
 
 func main() {
 	cmd := "serve"
@@ -58,15 +58,15 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "kubemaze %s: %v\n", cmd, err)
+		fmt.Fprintf(os.Stderr, "mazekc %s: %v\n", cmd, err)
 		os.Exit(1)
 	}
 }
 
-// configPath resolves -config, then KUBEMAZE_CONFIG, then the default.
+// configPath resolves -config, then MAZEKC_CONFIG, then the default.
 func configPath(cmd string, args []string) (string, error) {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
-	path := fs.String("config", envOr("KUBEMAZE_CONFIG", "/etc/kubemaze/config.yaml"), "path to the YAML config")
+	path := fs.String("config", envOr("MAZEKC_CONFIG", "/etc/mazekc/config.yaml"), "path to the YAML config")
 	if err := fs.Parse(args); err != nil {
 		return "", err
 	}
@@ -87,16 +87,16 @@ func runCheck(args []string) error {
 	return nil
 }
 
-// passwordHashFromEnv reads KUBEMAZE_PASSWORD_HASH and refuses anything but
+// passwordHashFromEnv reads MAZEKC_PASSWORD_HASH and refuses anything but
 // a bcrypt hash: a mangled one would start fine, then turn every login away
 // as a wrong password until the limiter locked the owner out.
 func passwordHashFromEnv() (string, error) {
-	h := os.Getenv("KUBEMAZE_PASSWORD_HASH")
+	h := os.Getenv("MAZEKC_PASSWORD_HASH")
 	if h == "" {
-		return "", errors.New("KUBEMAZE_PASSWORD_HASH is not set; generate one with: kubemaze hash")
+		return "", errors.New("MAZEKC_PASSWORD_HASH is not set; generate one with: mazekc hash")
 	}
 	if err := auth.CheckHash(h); err != nil {
-		return "", errors.New("KUBEMAZE_PASSWORD_HASH is not a bcrypt hash — quote it in .env (single quotes, so its $ signs are not expanded); generate one with: kubemaze hash")
+		return "", errors.New("MAZEKC_PASSWORD_HASH is not a bcrypt hash — quote it in .env (single quotes, so its $ signs are not expanded); generate one with: mazekc hash")
 	}
 	return h, nil
 }
@@ -114,16 +114,16 @@ func runServe(args []string) error {
 	if err != nil {
 		return err
 	}
-	rawKey := os.Getenv("KUBEMAZE_SESSION_KEY")
+	rawKey := os.Getenv("MAZEKC_SESSION_KEY")
 	if rawKey == "" {
-		return errors.New("KUBEMAZE_SESSION_KEY is not set; generate one with: openssl rand -base64 32")
+		return errors.New("MAZEKC_SESSION_KEY is not set; generate one with: openssl rand -base64 32")
 	}
 	key, err := base64.StdEncoding.DecodeString(rawKey)
 	if err != nil {
-		return fmt.Errorf("KUBEMAZE_SESSION_KEY must be base64: %w", err)
+		return fmt.Errorf("MAZEKC_SESSION_KEY must be base64: %w", err)
 	}
 	// Secure unless explicitly turned off (http://localhost development).
-	secure := os.Getenv("KUBEMAZE_SECURE_COOKIE") != "false"
+	secure := os.Getenv("MAZEKC_SECURE_COOKIE") != "false"
 	sessions, err := auth.NewSessions(key, secure, passwordHash)
 	if err != nil {
 		return err
@@ -171,7 +171,7 @@ func runServe(args []string) error {
 	for _, c := range cfg.Clusters {
 		names = append(names, c.Name)
 	}
-	log.Info("kubemaze starting", "version", version, "listen", cfg.Listen, "clusters", names)
+	log.Info("mazekc starting", "version", version, "listen", cfg.Listen, "clusters", names)
 
 	return serve(srv, ctx, srv.ListenAndServe)
 }
@@ -247,7 +247,7 @@ func envOr(key, fallback string) string {
 }
 
 // runHash prints a bcrypt hash for a password read from the terminal or stdin,
-// for use as KUBEMAZE_PASSWORD_HASH.
+// for use as MAZEKC_PASSWORD_HASH.
 func runHash() error {
 	password, err := readPassword()
 	if err != nil {

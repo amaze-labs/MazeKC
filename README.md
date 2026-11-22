@@ -1,11 +1,11 @@
-# KubeMaze
+# MazeKC
 
 A self-hosted **mobile-first PWA for watching several Kubernetes clusters from
 one screen**: which cluster is unwell, which pod is failing and why, every
 resource the API server offers, its YAML, its events, its logs. **Read-only**,
 by construction.
 
-![KubeMaze: the clusters on one screen, a cluster's pods, and a pod with its logs](docs/images/overview.png)
+![MazeKC: the clusters on one screen, a cluster's pods, and a pod with its logs](docs/images/overview.png)
 
 ## What it does
 
@@ -23,7 +23,7 @@ by construction.
 - **Read-only by construction** — the code calls only `list` and `watch`,
   plus `pods/log`; even one object is read with a list restricted to its name.
   There is no scale, restart, delete or exec to switch on, and the
-  [`kubemaze-reader`](docs/kubernetes-access.md) ClusterRole grants exactly
+  [`mazekc-reader`](docs/kubernetes-access.md) ClusterRole grants exactly
   that — no `get`, so no `nodes/proxy` or `pods/exec` either.
 - **Secrets stay on the server** — a Secret's values are replaced by their
   size before anything leaves it; one value at a time can be revealed only if
@@ -43,7 +43,7 @@ by construction.
 
 On a wide screen the same views become three panes:
 
-![KubeMaze on a desktop: clusters, a list and the selected object side by side](docs/images/desktop-light.png)
+![MazeKC on a desktop: clusters, a list and the selected object side by side](docs/images/desktop-light.png)
 
 ## Quick start
 
@@ -53,17 +53,17 @@ one. Save this as `docker-compose.yml`:
 
 ```yaml
 services:
-  kubemaze:
-    image: ghcr.io/amaze-labs/kubemaze:latest
+  mazekc:
+    image: ghcr.io/amaze-labs/mazekc:latest
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
     env_file: .env
     environment:
-      KUBEMAZE_CONFIG: /etc/kubemaze/config.yaml
+      MAZEKC_CONFIG: /etc/mazekc/config.yaml
     volumes:
-      - ./config.yaml:/etc/kubemaze/config.yaml:ro
-      - ./kubeconfigs:/etc/kubemaze/kubeconfigs:ro
+      - ./config.yaml:/etc/mazekc/config.yaml:ro
+      - ./kubeconfigs:/etc/mazekc/kubeconfigs:ro
 ```
 
 and this as `config.yaml`, one entry per cluster:
@@ -71,14 +71,14 @@ and this as `config.yaml`, one entry per cluster:
 ```yaml
 clusters:
   - name: homelab
-    kubeconfig: /etc/kubemaze/kubeconfigs/homelab.yaml
+    kubeconfig: /etc/mazekc/kubeconfigs/homelab.yaml
 ```
 
 Choose a password of at least 12 characters and get its hash — `hash` asks for
 it on the terminal and prints the bcrypt hash — then generate a session key:
 
 ```bash
-docker run --rm -it ghcr.io/amaze-labs/kubemaze:latest hash
+docker run --rm -it ghcr.io/amaze-labs/mazekc:latest hash
 openssl rand -base64 32
 ```
 
@@ -86,9 +86,9 @@ Put both in `.env`. Keep the hash in single quotes: it contains `$`, which
 Compose would otherwise read as a variable.
 
 ```bash
-KUBEMAZE_PASSWORD_HASH='$2a$12$...'
-KUBEMAZE_SESSION_KEY=...
-KUBEMAZE_SECURE_COOKIE=false   # only while you try it on http://localhost
+MAZEKC_PASSWORD_HASH='$2a$12$...'
+MAZEKC_SESSION_KEY=...
+MAZEKC_SECURE_COOKIE=false   # only while you try it on http://localhost
 ```
 
 Then start it:
@@ -98,7 +98,7 @@ docker compose up -d
 ```
 
 Open <http://localhost:8080> and sign in with that password. Anywhere other
-than `localhost` KubeMaze has to be served over HTTPS and, if it is reachable
+than `localhost` MazeKC has to be served over HTTPS and, if it is reachable
 from the internet, kept behind a VPN or an authenticating proxy: see
 [Installation](docs/installation.md) and [SECURITY.md](SECURITY.md).
 
@@ -116,10 +116,10 @@ from the internet, kept behind a VPN or an authenticating proxy: see
 
 Copyright © 2026 Amaze Labs
 
-KubeMaze is free software, licensed under the **GNU Affero General Public
+MazeKC is free software, licensed under the **GNU Affero General Public
 License v3.0 or later**; see [LICENSE](LICENSE). Third-party components and
 their licences are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 You can run, modify and self-host it freely. The AGPL's network clause means that
-if you offer a modified KubeMaze to others over a network, as a hosted or managed
+if you offer a modified MazeKC to others over a network, as a hosted or managed
 service, you must also offer those users the source of your modified version.

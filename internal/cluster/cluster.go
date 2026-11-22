@@ -50,7 +50,7 @@ var (
 // requestTimeout bounds every direct (uncached) request to an API server.
 const requestTimeout = 10 * time.Second
 
-// Cluster is one configured cluster and everything KubeMaze knows about it.
+// Cluster is one configured cluster and everything MazeKC knows about it.
 // Its methods are safe for concurrent use.
 type Cluster struct {
 	name, color, context string
@@ -199,7 +199,7 @@ func (c *Cluster) GetObject(ctx context.Context, gvr schema.GroupVersionResource
 }
 
 // PodLogs streams a container's log (the pods/log subresource, the only one
-// KubeMaze reads). The caller closes the stream.
+// MazeKC reads). The caller closes the stream.
 func (c *Cluster) PodLogs(ctx context.Context, namespace, pod string, opts *corev1.PodLogOptions) (io.ReadCloser, error) {
 	rc, err := c.kube.CoreV1().Pods(namespace).GetLogs(pod, opts).Stream(ctx)
 	if err != nil {

@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react'
 export type ThemeChoice = 'auto' | 'light' | 'dark'
 export type Theme = 'light' | 'dark'
 
-const KEY = 'kubemaze.theme'
+const KEY = 'mazekc.theme'
 const CHOICES: ThemeChoice[] = ['auto', 'light', 'dark']
 
 export const resolveTheme = (choice: ThemeChoice, systemPrefersDark: boolean): Theme =>

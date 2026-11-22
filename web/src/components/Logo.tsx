@@ -6,7 +6,7 @@
  */
 export function Logo({ size = 30, className = '' }: { size?: number; className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" width={size} height={size} className={className} role="img" aria-label="KubeMaze">
+    <svg viewBox="0 0 32 32" width={size} height={size} className={className} role="img" aria-label="MazeKC">
       <rect x="0.5" y="0.5" width="31" height="31" rx="6.5" fill="var(--color-logo-tile)" stroke="var(--color-logo-edge)" />
       <g
         transform="translate(4 4) scale(0.923)"

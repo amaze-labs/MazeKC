@@ -10,8 +10,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	"github.com/amaze-labs/KubeMaze/internal/cluster"
-	"github.com/amaze-labs/KubeMaze/internal/status"
+	"github.com/amaze-labs/MazeKC/internal/cluster"
+	"github.com/amaze-labs/MazeKC/internal/status"
 )
 
 // maxOwnerDepth bounds the walk up ownerReferences.

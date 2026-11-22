@@ -1,10 +1,10 @@
-# The KubeMaze configuration, mounted at /etc/kubemaze/config.yaml.
+# The MazeKC configuration, mounted at /etc/mazekc/config.yaml.
 # Add more clusters with a kubeconfig entry: docs/kubernetes-access.md.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: kubemaze
-  namespace: kubemaze
+  name: mazekc
+  namespace: mazekc
 data:
   config.yaml: |
     listen: ":8080"

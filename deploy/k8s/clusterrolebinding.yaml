@@ -1,12 +1,12 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: kubemaze-reader
+  name: mazekc-reader
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: kubemaze-reader
+  name: mazekc-reader
 subjects:
   - kind: ServiceAccount
-    name: kubemaze
-    namespace: kubemaze
+    name: mazekc
+    namespace: mazekc

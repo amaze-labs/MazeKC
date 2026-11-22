@@ -18,7 +18,7 @@ import (
 
 const (
 	// CookieName holds the signed session token.
-	CookieName = "kubemaze_session"
+	CookieName = "mazekc_session"
 	// SessionTTL is how long a session stays valid without being reissued.
 	SessionTTL = 7 * 24 * time.Hour
 	// MaxLifetime is the absolute limit from the original login. Renewal
@@ -27,10 +27,10 @@ const (
 	// RenewAfter is the age at which a session is reissued on use, so that an
 	// app opened at least once every SessionTTL stays logged in until MaxLifetime.
 	RenewAfter = 24 * time.Hour
-	// RequiredHeader marks a 401 as KubeMaze's own session check failing, so
+	// RequiredHeader marks a 401 as MazeKC's own session check failing, so
 	// the client can tell a dead session from any other 401. Only the
 	// responses written here carry it.
-	RequiredHeader = "X-KubeMaze-Auth"
+	RequiredHeader = "X-MazeKC-Auth"
 )
 
 // Claims are the signed contents of a session token.
@@ -199,7 +199,7 @@ func (s *Sessions) Require(next http.Handler) http.Handler {
 	})
 }
 
-// unauthenticated rejects a request for want of a valid KubeMaze session.
+// unauthenticated rejects a request for want of a valid MazeKC session.
 func unauthenticated(w http.ResponseWriter) {
 	w.Header().Set(RequiredHeader, "required")
 	http.Error(w, "unauthenticated", http.StatusUnauthorized)

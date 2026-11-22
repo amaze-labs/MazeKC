@@ -13,7 +13,7 @@ export function Brand() {
   return (
     <div className="flex items-center gap-2.5">
       <Logo size={30} />
-      <span className="text-[17px] font-bold tracking-[-0.01em]">KubeMaze</span>
+      <span className="text-[17px] font-bold tracking-[-0.01em]">MazeKC</span>
       {version.data && <span className="t-mono text-[11.5px] text-dim">{version.data}</span>}
     </div>
   )

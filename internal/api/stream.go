@@ -8,7 +8,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/amaze-labs/KubeMaze/internal/cluster"
+	"github.com/amaze-labs/MazeKC/internal/cluster"
 )
 
 // Changed is the payload of a "changed" event: which kind changed where.

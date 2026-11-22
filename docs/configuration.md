@@ -1,6 +1,6 @@
 # Configuration
 
-KubeMaze has two inputs: a YAML file listing the clusters, and a few
+MazeKC has two inputs: a YAML file listing the clusters, and a few
 environment variables for the secrets. Both are read **once, at start-up**.
 This page is the complete reference: a key or variable that is not here does
 not exist, and an **unknown key in the file stops start-up**.
@@ -13,7 +13,7 @@ not exist, and an **unknown key in the file stops start-up**.
 
 ## The config file
 
-Mounted read-only at `/etc/kubemaze/config.yaml` (or wherever `KUBEMAZE_CONFIG`
+Mounted read-only at `/etc/mazekc/config.yaml` (or wherever `MAZEKC_CONFIG`
 or `-config` points). `config.example.yaml` in the repository is a complete
 example.
 
@@ -22,11 +22,11 @@ listen: ":8080"
 
 clusters:
   - name: homelab
-    kubeconfig: /etc/kubemaze/kubeconfigs/homelab.yaml
+    kubeconfig: /etc/mazekc/kubeconfigs/homelab.yaml
     context: homelab-reader
     color: "#7b61ff"
   - name: edge-pi
-    kubeconfig: /etc/kubemaze/kubeconfigs/edge-pi.yaml
+    kubeconfig: /etc/mazekc/kubeconfigs/edge-pi.yaml
   - name: here
     inCluster: true
 
@@ -47,7 +47,7 @@ string. Validation reports every problem at once, not only the first.
 | `clusters[].name` | yes | — | short name shown in the app and used in URLs; `[a-z0-9-]+`, unique |
 | `clusters[].kubeconfig` | one of `kubeconfig` / `inCluster` | — | path to a kubeconfig file; see [Kubernetes access](kubernetes-access.md) |
 | `clusters[].context` | no | the kubeconfig's `current-context` | which context of that kubeconfig to use; only with `kubeconfig` |
-| `clusters[].inCluster` | one of `kubeconfig` / `inCluster` | `false` | use the ServiceAccount of the pod KubeMaze runs in; cannot be combined with `kubeconfig` or `context` |
+| `clusters[].inCluster` | one of `kubeconfig` / `inCluster` | `false` | use the ServiceAccount of the pod MazeKC runs in; cannot be combined with `kubeconfig` or `context` |
 | `clusters[].color` | no | `#8b93a7` | the colour of the cluster's label in the app; exactly `#rrggbb` |
 | `secrets.revealValues` | no | `false` | `true` lets the `reveal` endpoint return **one** Secret value at a time; off, no value ever leaves the server |
 
@@ -59,13 +59,13 @@ credentials inside the kubeconfig work, and so does a proxy URL.
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `KUBEMAZE_CONFIG` | no | `/etc/kubemaze/config.yaml` | path of the config file (the `-config` flag overrides it) |
-| `KUBEMAZE_PASSWORD_HASH` | yes | — | bcrypt hash of the sign-in password, from `kubemaze hash`; the server refuses to start when it is not a well-formed bcrypt hash (usually a `.env` value without single quotes, whose `$` signs were expanded) |
-| `KUBEMAZE_SESSION_KEY` | yes | — | base64 of at least 32 bytes: signs the session cookies (`openssl rand -base64 32`) |
-| `KUBEMAZE_SECURE_COOKIE` | no | secure | the exact value `false` drops the cookie's `Secure` attribute, for `http://localhost` trials; any other value, or none, keeps it |
+| `MAZEKC_CONFIG` | no | `/etc/mazekc/config.yaml` | path of the config file (the `-config` flag overrides it) |
+| `MAZEKC_PASSWORD_HASH` | yes | — | bcrypt hash of the sign-in password, from `mazekc hash`; the server refuses to start when it is not a well-formed bcrypt hash (usually a `.env` value without single quotes, whose `$` signs were expanded) |
+| `MAZEKC_SESSION_KEY` | yes | — | base64 of at least 32 bytes: signs the session cookies (`openssl rand -base64 32`) |
+| `MAZEKC_SECURE_COOKIE` | no | secure | the exact value `false` drops the cookie's `Secure` attribute, for `http://localhost` trials; any other value, or none, keeps it |
 
-There is one password and one user: KubeMaze is a personal instrument, not a
-multi-user service. `kubemaze hash` refuses passwords shorter than 12
+There is one password and one user: MazeKC is a personal instrument, not a
+multi-user service. `mazekc hash` refuses passwords shorter than 12
 characters. A session lasts seven days without use, renews itself while in use
 and ends at most 30 days after the login; logging out revokes it.
 
@@ -74,7 +74,7 @@ Any other variable is yours: reference it from the file as `${VAR}`.
 ## Command line
 
 ```
-kubemaze [serve|hash|check|version] [-config path]
+mazekc [serve|hash|check|version] [-config path]
 ```
 
 | Command | What it does |
@@ -88,17 +88,17 @@ kubemaze [serve|hash|check|version] [-config path]
 
 Adding a cluster, changing a colour or turning `revealValues` on means editing
 the file and **restarting the process**. In Kubernetes, edit the ConfigMap and
-`kubectl rollout restart` the Deployment. Run `kubemaze check -config <file>`
+`kubectl rollout restart` the Deployment. Run `mazekc check -config <file>`
 first to catch a typo; the same container image has it:
 
 ```bash
-docker run --rm -v "$PWD/config.yaml:/c.yaml:ro" ghcr.io/amaze-labs/kubemaze:latest check -config /c.yaml
+docker run --rm -v "$PWD/config.yaml:/c.yaml:ro" ghcr.io/amaze-labs/mazekc:latest check -config /c.yaml
 ```
 
 (`check` does not open the kubeconfigs: one that cannot be read, or a `context` it does not contain, stops `serve`. A cluster that is merely unreachable does not stop anything: it is shown as unreachable and retried.)
 
 ## Changing the password
 
-Generate a new hash, replace `KUBEMAZE_PASSWORD_HASH`, restart. Every session
+Generate a new hash, replace `MAZEKC_PASSWORD_HASH`, restart. Every session
 is bound to the hash of the password that issued it, so **a new password signs
-every device out**. Rotating `KUBEMAZE_SESSION_KEY` does the same.
+every device out**. Rotating `MAZEKC_SESSION_KEY` does the same.

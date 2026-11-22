@@ -61,7 +61,7 @@ export function Clusters() {
       {q.isPending && live !== 'offline' && <Skeleton />}
       {q.isError && !q.data && (
         <Card className="mt-5">
-          <Empty icon={<WifiOff size={22} />} title="Cannot reach KubeMaze">
+          <Empty icon={<WifiOff size={22} />} title="Cannot reach MazeKC">
             {q.error.message}
           </Empty>
         </Card>

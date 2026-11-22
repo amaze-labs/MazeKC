@@ -4,7 +4,7 @@
 
 Please **don't open a public issue**. Report it privately through GitHub:
 the repository's *Security* tab → *Report a vulnerability*
-([direct link](https://github.com/amaze-labs/KubeMaze/security/advisories/new)).
+([direct link](https://github.com/amaze-labs/MazeKC/security/advisories/new)).
 
 Include what you can of:
 
@@ -13,7 +13,7 @@ Include what you can of:
 - the configuration that matters (`secrets.revealValues`, the role bound to
   the cluster credentials, the reverse proxy in front).
 
-KubeMaze is maintained in spare time: reports are read and answered as soon as
+MazeKC is maintained in spare time: reports are read and answered as soon as
 possible, without a fixed deadline. A fix ships as a new release; the advisory
 is published once the release is out, crediting you unless you prefer not.
 
@@ -24,10 +24,10 @@ never backported: upgrade to get it.
 
 ## Scope
 
-The server and PWA (`ghcr.io/amaze-labs/kubemaze`) and the example manifests in
+The server and PWA (`ghcr.io/amaze-labs/mazekc`) and the example manifests in
 `deploy/k8s/`.
 
-## What KubeMaze promises
+## What MazeKC promises
 
 - **Read-only**: it calls only `list` and `watch` on resources and `get` on
   `pods/log`. A finding that makes it send anything else to an API server is
@@ -42,7 +42,7 @@ The server and PWA (`ghcr.io/amaze-labs/kubemaze`) and the example manifests in
 
 These are documented choices:
 
-- **One shared password, no second factor.** `kubemaze hash` refuses
+- **One shared password, no second factor.** `mazekc hash` refuses
   passwords shorter than 12 characters; beyond that the strength is yours to
   choose. There are no users, roles or per-person audit.
 - **Login pacing can turn the owner away during an attack.** Failed logins are
@@ -56,7 +56,7 @@ These are documented choices:
   A correct password is never *refused* by the pacing, only delayed or
   turned away at the queue, and the limiter is what bounds the guess rate at
   roughly one a few seconds however many addresses the attacker has. To expose
-  KubeMaze to the internet, put it behind a VPN or an authenticating proxy; do
+  MazeKC to the internet, put it behind a VPN or an authenticating proxy; do
   not rely on this limiter alone.
 - **Login and logout accept only same-origin requests.** A browser request
   whose `Sec-Fetch-Site` is not `same-origin` (or, from an older browser,
@@ -70,20 +70,20 @@ These are documented choices:
   limiter's counters are lost when the process restarts. A logged-out cookie
   is therefore valid again after a restart until it expires — at most seven
   days after its last use and 30 days after login — unless the password or
-  `KUBEMAZE_SESSION_KEY` also changed.
+  `MAZEKC_SESSION_KEY` also changed.
 - **Changing the password revokes every session**, because each session is
   bound to a fingerprint of the password hash. Rotating
-  `KUBEMAZE_SESSION_KEY` does too. There is no "sign out other devices" short
+  `MAZEKC_SESSION_KEY` does too. There is no "sign out other devices" short
   of one of these.
 - **Secret values are redacted, not removed from memory.** While anyone is
   looking at Secrets, the server's on-demand informer for that kind (dropped
   after five idle minutes) holds them as the API returns them, since it needs
   them to know their keys and sizes; redaction happens before any response. Anyone who can read
   the process's memory, or the cluster credential the role grants, can read
-  them. Give KubeMaze a role without `secrets` if that matters
+  them. Give MazeKC a role without `secrets` if that matters
   ([Kubernetes access](docs/kubernetes-access.md#secrets)).
 - **The reader ClusterRole is broad by design, but only lists.** Its wildcard
-  covers every kind, so KubeMaze can show custom resources it has never heard
+  covers every kind, so MazeKC can show custom resources it has never heard
   of. It grants `list` and `watch` only (plus `get` on `pods/log`), so it does
   not reach `nodes/proxy`, `pods/proxy` or `pods/exec`, which the API server
   checks as `get`/`create`. It does let the credential list Secrets, values
@@ -94,8 +94,8 @@ These are documented choices:
   session can read one Secret value at a time, and each reveal is logged by
   cluster, namespace, Secret and key (never the value). Leave it off unless you
   need it.
-- **Plain HTTP when `KUBEMAZE_SECURE_COOKIE=false`.** That switch exists for
+- **Plain HTTP when `MAZEKC_SECURE_COOKIE=false`.** That switch exists for
   `http://localhost`; with it, the session cookie can cross the network in
   clear text. Never set it behind a real hostname.
 - **Pod logs can contain anything** an application wrote, secrets included.
-  KubeMaze shows them to a signed-in session as it receives them.
+  MazeKC shows them to a signed-in session as it receives them.

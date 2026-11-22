@@ -184,7 +184,7 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 // clientKey identifies the caller for rate limiting: the address for IPv4,
 // the /56 prefix for IPv6 (a subscriber owns at least a /64 and often a /56,
 // so finer keys would be free to rotate).
-// RemoteAddr only; add X-Forwarded-For parsing if KubeMaze ever runs behind a
+// RemoteAddr only; add X-Forwarded-For parsing if MazeKC ever runs behind a
 // proxy that terminates many clients on one address.
 func clientKey(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

@@ -18,7 +18,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 
-	"github.com/amaze-labs/KubeMaze/internal/cluster"
+	"github.com/amaze-labs/MazeKC/internal/cluster"
 )
 
 const (

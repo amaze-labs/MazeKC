@@ -15,11 +15,11 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
-	"github.com/amaze-labs/KubeMaze/internal/config"
+	"github.com/amaze-labs/MazeKC/internal/config"
 )
 
-// Version goes into the User-Agent of every request (kubemaze/<Version>).
-// cmd/kubemaze sets it before calling NewManager.
+// Version goes into the User-Agent of every request (mazekc/<Version>).
+// cmd/mazekc sets it before calling NewManager.
 var Version = "dev"
 
 // Client rate limits per cluster: enough for informers plus a burst of
@@ -106,7 +106,7 @@ func connect(cc config.ClusterConfig, bus *Bus, log *slog.Logger) (*Cluster, err
 		return nil, err
 	}
 	rc.QPS, rc.Burst = clientQPS, clientBurst
-	rc.UserAgent = "kubemaze/" + Version
+	rc.UserAgent = "mazekc/" + Version
 
 	// The informer clients have no overall timeout (watches are long-lived);
 	// discovery and the probe get their own, bounded copies.

@@ -13,7 +13,7 @@ import (
 // offline cracking of the stored hash expensive, fast enough for a login.
 const bcryptCost = 12
 
-// HashPassword returns an encoded bcrypt hash suitable for KUBEMAZE_PASSWORD_HASH.
+// HashPassword returns an encoded bcrypt hash suitable for MAZEKC_PASSWORD_HASH.
 func HashPassword(password string) (string, error) {
 	return HashPasswordWithCost(password, bcryptCost)
 }

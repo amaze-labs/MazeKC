@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/amaze-labs/KubeMaze/internal/auth"
+	"github.com/amaze-labs/MazeKC/internal/auth"
 )
 
 func testHandler(t *testing.T) (http.Handler, *auth.Sessions) {

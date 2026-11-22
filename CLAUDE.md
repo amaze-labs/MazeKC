@@ -1,8 +1,8 @@
 # CLAUDE.md
 
-Project context for Claude Code working on **KubeMaze** — a self-hosted, mobile-first PWA to watch several Kubernetes clusters from one screen: every resource and its state, **read-only**.
+Project context for Claude Code working on **MazeKC** — a self-hosted, mobile-first PWA to watch several Kubernetes clusters from one screen: every resource and its state, **read-only**.
 
-This file holds what applies everywhere. The design and the decisions behind it are in `docs/superpowers/specs/2026-11-22-kubemaze-design.md` (read it before changing anything structural); internal plans live next to it in `docs/superpowers/plans/`. User documentation is in `docs/`. The visual reference is the design canvas **KubeMaze** (Doop, reachable only from the maintainers' network).
+This file holds what applies everywhere. The design and the decisions behind it are in `docs/superpowers/specs/2026-11-22-mazekc-design.md` (read it before changing anything structural); internal plans live next to it in `docs/superpowers/plans/`. User documentation is in `docs/`. The visual reference is the design canvas **MazeKC** (Doop, reachable only from the maintainers' network).
 
 ## Stack
 
@@ -12,7 +12,7 @@ This file holds what applies everywhere. The design and the decisions behind it 
 
 ## Repository layout
 
-- `cmd/kubemaze/` — subcommands `serve` (default), `hash`, `check`, `version`; flags, logger, signals. Thin; keep it that way.
+- `cmd/mazekc/` — subcommands `serve` (default), `hash`, `check`, `version`; flags, logger, signals. Thin; keep it that way.
 - `internal/config/` — schema, defaults, `${VAR}` expansion (unset = startup error), unknown keys rejected, validation collecting every error.
 - `internal/auth/` — password (bcrypt), signed session cookie, login rate limit. Ported from MazeCD: keep the two in step when one is fixed.
 - `internal/cluster/` — `Manager` and one `Cluster` per configured cluster: connection, discovery, health probe, metrics poll, typed informers (triage set), on-demand dynamic informers with leases, the change bus.
@@ -22,7 +22,7 @@ This file holds what applies everywhere. The design and the decisions behind it 
 - `internal/web/` — the embedded PWA and its SPA fallback.
 - `web/` — the PWA source: `src/screens/`, `src/components/`, `src/lib/` (pure helpers, each with a `.test.ts`).
 - `dev/` — the k3s-in-Docker harness and its INVENTED seed workloads (`dev/k3s/`), the Playwright walk-through and screenshot scripts.
-- `deploy/k8s/` — example manifests: KubeMaze in a cluster with the read-only ClusterRole.
+- `deploy/k8s/` — example manifests: MazeKC in a cluster with the read-only ClusterRole.
 - `docs/` — `installation.md`, `configuration.md` (every key and env var — a new one goes there in the same commit), `kubernetes-access.md` (RBAC, ServiceAccount tokens for remote clusters), `development.md`. `docs/images/` are the README screenshots, taken from the dev harness. `docs/superpowers/` holds internal specs and plans, not user docs.
 - `docker/` — `Dockerfile` (3 stages: web, go, distroless) and a compose file that builds from source.
 - `LICENSE` (AGPL-3.0-or-later, like the other Amaze Labs projects), `THIRD-PARTY-NOTICES.md`.
@@ -39,11 +39,11 @@ This file holds what applies everywhere. The design and the decisions behind it 
 
 ## Local dev quick reference
 
-- Backend: `go run ./cmd/kubemaze` with `KUBEMAZE_CONFIG`, `KUBEMAZE_PASSWORD_HASH` (`go run ./cmd/kubemaze hash`), `KUBEMAZE_SESSION_KEY` (`openssl rand -base64 32`), `KUBEMAZE_SECURE_COOKIE=false` for http://localhost.
+- Backend: `go run ./cmd/mazekc` with `MAZEKC_CONFIG`, `MAZEKC_PASSWORD_HASH` (`go run ./cmd/mazekc hash`), `MAZEKC_SESSION_KEY` (`openssl rand -base64 32`), `MAZEKC_SECURE_COOKIE=false` for http://localhost.
 - Frontend: `cd web && npm install && npm run dev` (Vite on :5173, proxying `/api` to :8080).
 - Clusters to look at: `dev/k3s/up.sh` starts two disposable k3s clusters in Docker, seeds them and writes `dev/config.yaml`; `dev/k3s/down.sh` removes them.
 - The gate before every commit that touches code: `go vet ./... && go test -race ./...`; `cd web && npm run lint && npm test && npm run build`.
-- `go run ./cmd/kubemaze check` validates a config and exits — use it after any config-schema change.
+- `go run ./cmd/mazekc check` validates a config and exits — use it after any config-schema change.
 
 ## Configuration single source of truth
 
@@ -53,11 +53,11 @@ This file holds what applies everywhere. The design and the decisions behind it 
 
 ## Security contract (immutable)
 
-- **Read-only, by construction.** The code calls only `list`, `watch` and the `pods/log` subresource; a single object is read with a list restricted to its name (`fieldSelector=metadata.name=`), never a GET, so the shipped `kubemaze-reader` ClusterRole grants no `get` (on `*` it would reach `nodes/proxy` and `pods/exec`). Never add a get/create/update/patch/delete/exec/port-forward call, not even behind a flag, without a design change agreed with the maintainer. Docs ship the matching `kubemaze-reader` ClusterRole.
+- **Read-only, by construction.** The code calls only `list`, `watch` and the `pods/log` subresource; a single object is read with a list restricted to its name (`fieldSelector=metadata.name=`), never a GET, so the shipped `mazekc-reader` ClusterRole grants no `get` (on `*` it would reach `nodes/proxy` and `pods/exec`). Never add a get/create/update/patch/delete/exec/port-forward call, not even behind a flag, without a design change agreed with the maintainer. Docs ship the matching `mazekc-reader` ClusterRole.
 - **The browser never talks to an API server.** Kubeconfigs, tokens and client certificates live only in the server process and never appear in a response, a log line or an error message (strip URLs' userinfo, never log a rest.Config).
 - **Secret values never leave the server by default.** Every response that carries a Secret replaces `data` / `stringData` values with `<redacted: N bytes>` and drops the `kubectl.kubernetes.io/last-applied-configuration` annotation (it holds the data). One value at a time can be revealed only through the dedicated `reveal` endpoint, only when `secrets.revealValues: true`, never cached. Lists never carry values. This also covers any object that embeds a Secret (e.g. a CRD) only as far as the server can know: keep redaction in one function, `redact` in `internal/api`, and test it.
 - **Strict CSP** and the other security headers set in `internal/server`; no inline script, no external origins. Never add `'unsafe-inline'` for scripts.
-- One password, one session cookie (HttpOnly, Secure unless `KUBEMAZE_SECURE_COOKIE=false`, SameSite=Strict), login rate limit. `/healthz` and `/api/version` are the only unauthenticated routes.
+- One password, one session cookie (HttpOnly, Secure unless `MAZEKC_SECURE_COOKIE=false`, SameSite=Strict), login rate limit. `/healthz` and `/api/version` are the only unauthenticated routes.
 
 ## Architecture invariants
 
@@ -66,7 +66,7 @@ This file holds what applies everywhere. The design and the decisions behind it 
 - **Status is computed in one place** (`internal/status`) and sent with every object; the PWA never recomputes a state from raw fields. A new rule comes with its test.
 - **The stream carries invalidations, not data**: `clusters` and `changed {cluster, group, version, resource, namespace}`, debounced. The PWA refetches through TanStack Query. Don't start sending diffs.
 - **An unreachable cluster never breaks the others**: every per-cluster call has a timeout, every handler reports a cluster's error inside its own entry, and the last known state is shown with its age, never as live.
-- **The look is the Maze family's** (MazeCD v2 is the model): Archivo for language (names, titles, verdicts), IBM Plex Mono for machine facts (namespaces, versions, counts, ages, labels); white cards (radius 14) on a cool grey ground, small uppercase mono labels over values, states as badges (filled only for the grave one), the selected segment and the primary button in solid ink. Light theme leads; dark is the twin. Colours are tokens with one name and a light and a dark value in `web/src/index.css`; components use only the names. KubeMaze's own colour is violet `#9b87ff` — logo, current-tab marker — **never on a status**. Check every UI change at phone width and at desktop width, light AND dark.
+- **The look is the Maze family's** (MazeCD v2 is the model): Archivo for language (names, titles, verdicts), IBM Plex Mono for machine facts (namespaces, versions, counts, ages, labels); white cards (radius 14) on a cool grey ground, small uppercase mono labels over values, states as badges (filled only for the grave one), the selected segment and the primary button in solid ink. Light theme leads; dark is the twin. Colours are tokens with one name and a light and a dark value in `web/src/index.css`; components use only the names. MazeKC's own colour is violet `#9b87ff` — logo, current-tab marker — **never on a status**. Check every UI change at phone width and at desktop width, light AND dark.
 
 ## When in doubt
 

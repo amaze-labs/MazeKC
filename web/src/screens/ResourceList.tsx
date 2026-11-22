@@ -150,7 +150,7 @@ export function ListBody({
   } else if (q.data?.forbidden) {
     body = (
       <Empty icon={<Lock size={22} />} title={`No access to ${kindName}`}>
-        The cluster does not let KubeMaze list {kindName.toLowerCase()}. Grant <span className="t-mono">list</span> and <span className="t-mono">watch</span> on them to its account to see them here.
+        The cluster does not let MazeKC list {kindName.toLowerCase()}. Grant <span className="t-mono">list</span> and <span className="t-mono">watch</span> on them to its account to see them here.
       </Empty>
     )
   } else if (q.data && q.data.items.length === 0) {

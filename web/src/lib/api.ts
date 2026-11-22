@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * The KubeMaze API, typed. Shapes follow the design spec and what the server
+ * The MazeKC API, typed. Shapes follow the design spec and what the server
  * actually sends (see the Task 4 notes): JSON `group` is "" for the core
  * group while URLs say `core`; cluster-scoped objects have no namespace and
  * use `_` in URLs; unknown counts are null, never 0. An optional field
@@ -227,7 +227,7 @@ export class ApiError extends Error {
  * The server marks its own session rejections with this header, so a 401
  * from anything else can never look like a dead session.
  */
-export const AUTH_HEADER = 'X-KubeMaze-Auth'
+export const AUTH_HEADER = 'X-MazeKC-Auth'
 
 let onUnauthenticated: () => void = () => {}
 /** Registered by the auth provider so a dead session lands on /login. */

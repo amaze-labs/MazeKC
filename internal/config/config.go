@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Package config loads the KubeMaze configuration from a YAML file.
+// Package config loads the MazeKC configuration from a YAML file.
 package config
 
 import (
@@ -14,7 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ClusterConfig is one Kubernetes cluster KubeMaze watches. Exactly one of
+// ClusterConfig is one Kubernetes cluster MazeKC watches. Exactly one of
 // Kubeconfig and InCluster is set.
 type ClusterConfig struct {
 	Name       string `yaml:"name"`

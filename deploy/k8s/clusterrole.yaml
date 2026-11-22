@@ -1,15 +1,15 @@
-# Everything KubeMaze needs and nothing it can change: it lists and watches
+# Everything MazeKC needs and nothing it can change: it lists and watches
 # every kind (custom resources included) and reads the logs of pods. There is
-# no wildcard `get`: KubeMaze reads one object with a list restricted to its
+# no wildcard `get`: MazeKC reads one object with a list restricted to its
 # name, so the role need not grant `get`, which on `*` would also reach
 # subresources such as nodes/proxy and pods/exec. `list` on Secrets is still
-# granted (KubeMaze redacts their values before anything leaves the server);
+# granted (MazeKC redacts their values before anything leaves the server);
 # to keep Secrets out of the token's reach, use the explicit role in
 # docs/kubernetes-access.md.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: kubemaze-reader
+  name: mazekc-reader
 rules:
   - apiGroups: ["*"]
     resources: ["*"]

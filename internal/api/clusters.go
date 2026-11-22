@@ -5,7 +5,7 @@ package api
 import (
 	"net/http"
 
-	"github.com/amaze-labs/KubeMaze/internal/cluster"
+	"github.com/amaze-labs/MazeKC/internal/cluster"
 )
 
 // handleClusters: GET /api/clusters, in configuration order.

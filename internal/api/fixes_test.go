@@ -16,7 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	k8stesting "k8s.io/client-go/testing"
 
-	"github.com/amaze-labs/KubeMaze/internal/cluster"
+	"github.com/amaze-labs/MazeKC/internal/cluster"
 )
 
 func TestReadLogHidesReadErrors(t *testing.T) {
