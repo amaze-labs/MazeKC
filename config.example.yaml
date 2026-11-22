@@ -6,7 +6,7 @@ listen: ":8080"
 clusters:
   - name: homelab              # [a-z0-9-]+, unique, used in URLs
     kubeconfig: /etc/kubemaze/kubeconfigs/homelab.yaml
-    context: homelab-admin     # optional, default = the kubeconfig's current-context
+    context: homelab-reader    # optional, default = the kubeconfig's current-context
     color: "#7b61ff"           # optional
   - name: here
     inCluster: true            # the cluster KubeMaze runs in, via its ServiceAccount
