@@ -8,9 +8,12 @@ import (
 	"sort"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/amaze-labs/MazeKC/internal/cluster"
 	"github.com/amaze-labs/MazeKC/internal/status"
@@ -48,9 +51,10 @@ type List struct {
 	Forbidden  bool            `json:"forbidden,omitempty"`
 }
 
-// handleList: GET /api/clusters/{c}/r/{g}/{v}/{res}?namespace=&q=
+// handleList: GET /api/clusters/{c}/r/{g}/{v}/{res}?namespace=&q=&node=
 // q keeps the objects whose name or namespace contains it (case-insensitive),
 // before the cap: on a list too long to send whole, it finds what was cut.
+// node, for pods only, keeps the pods on that node; "_" the pods on none.
 func (a *API) handleList(w http.ResponseWriter, r *http.Request) {
 	c := a.clusterParam(w, r)
 	if c == nil {
@@ -69,6 +73,17 @@ func (a *API) handleList(w http.ResponseWriter, r *http.Request) {
 	if len(q) > maxListQuery {
 		writeError(w, http.StatusBadRequest, "query too long")
 		return
+	}
+	node := r.URL.Query().Get("node")
+	if node != "" {
+		if gvr.Group != "" || gvr.Resource != "pods" {
+			writeError(w, http.StatusBadRequest, "node filter only applies to pods")
+			return
+		}
+		if node != noNode && len(validation.IsDNS1123Subdomain(node)) > 0 {
+			writeError(w, http.StatusBadRequest, "invalid node")
+			return
+		}
 	}
 	k, err := c.Resolve(r.Context(), gvr.Group, gvr.Version, gvr.Resource)
 	if err != nil {
@@ -108,6 +123,9 @@ func (a *API) handleList(w http.ResponseWriter, r *http.Request) {
 		if q != "" && !strings.Contains(strings.ToLower(m.GetName()), q) && !strings.Contains(strings.ToLower(m.GetNamespace()), q) {
 			continue
 		}
+		if node != "" && !onNode(obj, node) {
+			continue
+		}
 		rows = append(rows, row{obj, m, statusOf(c, obj, now)})
 	}
 	sort.Slice(rows, func(i, j int) bool {
@@ -134,6 +152,26 @@ func (a *API) handleList(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// noNode is the node filter that keeps the pods no node runs.
+const noNode = "_"
+
+// onNode reports whether pod obj runs on node (noNode: on none).
+func onNode(obj runtime.Object, node string) bool {
+	var name string
+	switch p := obj.(type) {
+	case *corev1.Pod:
+		name = p.Spec.NodeName
+	case *unstructured.Unstructured:
+		name, _, _ = unstructured.NestedString(p.Object, "spec", "nodeName")
+	default:
+		return false
+	}
+	if node == noNode {
+		return name == ""
+	}
+	return name == node
 }
 
 // listKeep is how many of n items, sorted worst first, a list sends: at most
