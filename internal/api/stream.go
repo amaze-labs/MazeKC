@@ -4,7 +4,6 @@ package api
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"sort"
 	"time"
@@ -27,21 +26,15 @@ type Changed struct {
 // coalesced over a debounce window opened by the first change. A comment
 // line every heartbeat keeps proxies from closing the connection.
 func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
-	fl, ok := w.(http.Flusher)
-	if !ok {
-		writeError(w, http.StatusInternalServerError, "streaming unsupported")
-		return
-	}
 	changes, unsubscribe := a.m.Bus().Subscribe()
 	defer unsubscribe()
 	a.streams.Add(1)
 	defer a.streams.Add(-1)
 
-	startSSE(w)
-	if _, err := io.WriteString(w, ": ok\n\n"); err != nil {
+	s := startSSE(w)
+	if s.send(": ok\n\n") != nil || s.flush() != nil {
 		return
 	}
-	fl.Flush()
 
 	ctx := r.Context()
 	hb := time.NewTicker(a.heartbeat)
@@ -72,17 +65,15 @@ func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
 			}
 		case <-window:
 			window, timer = nil, nil
-			if err := flushChanges(w, clusters, pending); err != nil {
+			if flushChanges(s, clusters, pending) != nil || s.flush() != nil {
 				return
 			}
 			clusters = false
 			clear(pending)
-			fl.Flush()
 		case <-hb.C:
-			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+			if s.send(": ping\n\n") != nil || s.flush() != nil {
 				return
 			}
-			fl.Flush()
 		}
 	}
 }
@@ -96,9 +87,9 @@ func addChange(ch cluster.Change, clusters *bool, pending map[Changed]struct{}) 
 		Resource: ch.GVR.Resource, Namespace: ch.Namespace}] = struct{}{}
 }
 
-func flushChanges(w io.Writer, clusters bool, pending map[Changed]struct{}) error {
+func flushChanges(s sseWriter, clusters bool, pending map[Changed]struct{}) error {
 	if clusters {
-		if _, err := io.WriteString(w, "event: clusters\ndata: {}\n\n"); err != nil {
+		if err := s.send("event: clusters\ndata: {}\n\n"); err != nil {
 			return err
 		}
 	}
@@ -121,7 +112,7 @@ func flushChanges(w io.Writer, clusters bool, pending map[Changed]struct{}) erro
 	})
 	for _, k := range keys {
 		data, _ := json.Marshal(k)
-		if _, err := io.WriteString(w, "event: changed\ndata: "+string(data)+"\n\n"); err != nil {
+		if err := s.send("event: changed\ndata: " + string(data) + "\n\n"); err != nil {
 			return err
 		}
 	}

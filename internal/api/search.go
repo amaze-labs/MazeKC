@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/amaze-labs/KubeMaze/internal/cluster"
 	"github.com/amaze-labs/KubeMaze/internal/status"
 )
 
@@ -39,7 +40,13 @@ func (a *API) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := a.now()
-	for i, c := range a.m.Clusters() {
+	clusters := a.m.Clusters()
+	order := make(map[*cluster.Cluster]int, len(clusters))
+	for i, c := range clusters {
+		order[c] = i
+	}
+	for _, found := range perCluster(clusters, func(c *cluster.Cluster) []SearchResult {
+		var out []SearchResult
 		forEachCached(c, func(o cachedObject) {
 			name := strings.ToLower(o.meta.GetName())
 			score := 2
@@ -51,8 +58,11 @@ func (a *API) handleSearch(w http.ResponseWriter, r *http.Request) {
 			case !strings.Contains(name, q):
 				return
 			}
-			results = append(results, SearchResult{Cluster: c.Name(), Ref: o.ref(), Status: status.Of(o.obj, now), score: score, order: i})
+			out = append(out, SearchResult{Cluster: c.Name(), Ref: o.ref(), Status: status.Of(o.obj, now), score: score, order: order[c]})
 		})
+		return out
+	}) {
+		results = append(results, found...)
 	}
 	sort.SliceStable(results, func(i, j int) bool {
 		a, b := results[i], results[j]

@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -115,7 +116,9 @@ func (a *API) fail(w http.ResponseWriter, c *cluster.Cluster, err error) {
 		// e.g. no previous container to read logs from.
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, context.Canceled):
-		// The client went away.
+		// The server is shutting down (request contexts are cancelled then),
+		// or the client went away, in which case nobody reads this.
+		writeError(w, http.StatusServiceUnavailable, "shutting down")
 	case unreachable(c):
 		// Whatever failed (discovery, a direct list), the cause is the cluster.
 		writeError(w, http.StatusServiceUnavailable, "cluster unreachable")
@@ -197,6 +200,29 @@ func namespacePath(w http.ResponseWriter, ns string) (string, bool) {
 func unreachable(c *cluster.Cluster) bool {
 	h := c.Health()
 	return !h.Reachable && h.Error != ""
+}
+
+// clusterParallelism bounds how many clusters an aggregated screen works on
+// at once.
+const clusterParallelism = 8
+
+// perCluster runs fn for every cluster, up to clusterParallelism at a time,
+// and returns the results in configuration order: one slow cluster costs its
+// own time, not the sum of all.
+func perCluster[T any](clusters []*cluster.Cluster, fn func(c *cluster.Cluster) T) []T {
+	out := make([]T, len(clusters))
+	sem := make(chan struct{}, clusterParallelism)
+	var wg sync.WaitGroup
+	for i, c := range clusters {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			out[i] = fn(c)
+		}()
+	}
+	wg.Wait()
+	return out
 }
 
 func rfc3339(t time.Time) string {

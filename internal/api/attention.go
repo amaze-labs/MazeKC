@@ -31,7 +31,7 @@ type AttentionItem struct {
 type Unreachable struct {
 	Cluster  string `json:"cluster"`
 	Error    string `json:"error"`
-	LastSeen string `json:"lastSeen,omitempty"`
+	LastSeen string `json:"lastSeen"` // "" when never seen
 }
 
 // issues lists c's cached objects in a bad or warn state (pods pending for
@@ -85,12 +85,22 @@ func unreachableEntry(c *cluster.Cluster) (Unreachable, bool) {
 // its last known state; the cluster is also listed under unreachable.
 func (a *API) handleAttention(w http.ResponseWriter, r *http.Request) {
 	now := a.now()
+	type result struct {
+		items []AttentionItem
+		down  *Unreachable
+	}
 	items := []AttentionItem{}
 	down := []Unreachable{}
-	for _, c := range a.m.Clusters() {
-		items = append(items, issues(c, now)...)
+	for _, res := range perCluster(a.m.Clusters(), func(c *cluster.Cluster) result {
+		res := result{items: issues(c, now)}
 		if u, ok := unreachableEntry(c); ok {
-			down = append(down, u)
+			res.down = &u
+		}
+		return res
+	}) {
+		items = append(items, res.items...)
+		if res.down != nil {
+			down = append(down, *res.down)
 		}
 	}
 	sortWorstFirst(items)

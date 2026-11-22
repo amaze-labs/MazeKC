@@ -32,14 +32,17 @@ type Node struct {
 	Info            string        `json:"info"`
 }
 
-// Category counts the known objects of a dashboard category. Count covers
-// the kinds held in a cache (the triage set and on-demand informers that are
-// running); failing and pending count bad and warn triage objects.
+// Category counts the known objects of a dashboard category. Count sums the
+// kinds held in a cache (the triage set, on-demand informers that are
+// running) and is null when none of the category is cached: unknown is never
+// reported as 0. Failing and pending count bad and warn objects; only the
+// triage set has statuses at hand, so they are null unless a triage kind of
+// the category is cached.
 type Category struct {
 	ID      string `json:"id"`
-	Count   int    `json:"count"`
-	Failing int    `json:"failing"`
-	Pending int    `json:"pending"`
+	Count   *int   `json:"count"`
+	Failing *int   `json:"failing"`
+	Pending *int   `json:"pending"`
 }
 
 var categoryOrder = []string{
@@ -163,20 +166,33 @@ func (a *API) categories(r *http.Request, c *cluster.Cluster, now time.Time) []C
 		}
 	}
 	for gvr, cat := range catOf {
-		if n, ok := c.CachedCount(gvr); ok {
-			byID[cat].Count += n
+		n, ok := c.CachedCount(gvr)
+		if !ok {
+			continue
+		}
+		ct := byID[cat]
+		ct.Count = new(n + deref(ct.Count))
+		if c.IsTriage(gvr) && ct.Failing == nil {
+			ct.Failing, ct.Pending = new(0), new(0)
 		}
 	}
 	for _, it := range issues(c, now) {
-		cat := byID[catOf[gvrOf(it.Ref)]]
-		if cat == nil {
+		ct := byID[catOf[gvrOf(it.Ref)]]
+		if ct == nil || ct.Failing == nil {
 			continue
 		}
 		if it.Status.State == status.Bad {
-			cat.Failing++
+			*ct.Failing++
 		} else {
-			cat.Pending++
+			*ct.Pending++
 		}
 	}
 	return out
+}
+
+func deref(p *int) int {
+	if p == nil {
+		return 0
+	}
+	return *p
 }

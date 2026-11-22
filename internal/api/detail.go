@@ -115,7 +115,13 @@ func (a *API) handleDetail(w http.ResponseWriter, r *http.Request) {
 	if k.Kind == "Secret" {
 		d.Secret = &SecretInfo{Keys: secretKeys(m), Revealable: a.secrets.RevealValues && k.Group == ""}
 	}
-	redact(m)
+	if own, _ := m["kind"].(string); own == "" {
+		m["kind"] = k.Kind
+	}
+	if av, _ := m["apiVersion"].(string); av == "" {
+		m["apiVersion"] = k.GVR().GroupVersion().String()
+	}
+	redact(m, k.Kind)
 	d.Object = m
 	writeJSON(w, http.StatusOK, d)
 }
