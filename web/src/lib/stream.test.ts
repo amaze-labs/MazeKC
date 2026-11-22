@@ -13,7 +13,7 @@ describe('affectedBy', () => {
     expect(affectedBy(keys.overview('homelab'), pods)).toBe(true)
     expect(affectedBy(keys.kinds('homelab'), pods)).toBe(true)
     expect(affectedBy(keys.overview('edge-pi'), pods)).toBe(false)
-      })
+  })
   it('matches a list by group and resource, the core group whichever way it is written', () => {
     expect(affectedBy(keys.list('homelab', '', 'v1', 'pods', ''), pods)).toBe(true)
     expect(affectedBy(keys.list('homelab', 'core', 'v1', 'pods', ''), pods)).toBe(true)
