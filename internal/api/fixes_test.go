@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -29,6 +30,72 @@ func TestReadLogHidesReadErrors(t *testing.T) {
 	lines, truncated, err = readLog(strings.NewReader("only\n"), 500)
 	if err != nil || truncated || len(lines) != 1 {
 		t.Fatalf("clean read: %+v %v %v", lines, truncated, err)
+	}
+}
+
+// logText builds n log lines "line-<i> " padded with x to width bytes.
+func logText(n, width int) string {
+	var b strings.Builder
+	for i := range n {
+		l := fmt.Sprintf("line-%d ", i)
+		b.WriteString(l + strings.Repeat("x", max(width-len(l), 0)) + "\n")
+	}
+	return b.String()
+}
+
+func TestReadLogKeepsTheNewestLines(t *testing.T) {
+	// Exactly tail lines: nothing was dropped.
+	lines, truncated, err := readLog(strings.NewReader(logText(3, 10)), 3)
+	if err != nil || truncated || len(lines) != 3 {
+		t.Fatalf("exactly tail: %d lines, truncated %v, err %v", len(lines), truncated, err)
+	}
+
+	// More than tail: the oldest go.
+	lines, truncated, _ = readLog(strings.NewReader(logText(10, 10)), 3)
+	if !truncated || len(lines) != 3 || !strings.HasPrefix(lines[0].Text, "line-7 ") || !strings.HasPrefix(lines[2].Text, "line-9 ") {
+		t.Fatalf("over tail: truncated %v, lines %+v", truncated, lines)
+	}
+
+	// Long lines past the byte budget: still the newest, oldest dropped.
+	const width = 60 << 10
+	n := logLimitBytes/width + 10
+	lines, truncated, _ = readLog(strings.NewReader(logText(n, width)), maxTail)
+	size := 0
+	for _, l := range lines {
+		size += len(l.TS) + len(l.Text)
+	}
+	last := fmt.Sprintf("line-%d ", n-1)
+	if !truncated || size > logLimitBytes || len(lines) == 0 || !strings.HasPrefix(lines[len(lines)-1].Text, last) {
+		t.Fatalf("byte budget: truncated %v, %d lines, %d bytes, last %.12q", truncated, len(lines), size, lines[len(lines)-1].Text)
+	}
+	if len(lines) < logLimitBytes/width-1 {
+		t.Fatalf("kept only %d lines of %d bytes", len(lines), width)
+	}
+
+	// A line longer than maxLineBytes is cut, and says so.
+	lines, truncated, _ = readLog(strings.NewReader(strings.Repeat("y", maxLineBytes+10)+"\n"), 10)
+	if !truncated || len(lines) != 1 || len(lines[0].Text) != maxLineBytes {
+		t.Fatalf("long line: truncated %v, %d lines", truncated, len(lines))
+	}
+}
+
+// endless is a log that never ends.
+type endless struct{}
+
+func (endless) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 'z'
+		if i%100 == 99 {
+			p[i] = '\n'
+		}
+	}
+	return len(p), nil
+}
+
+func TestReadLogStopsAtTheReadLimit(t *testing.T) {
+	lines, truncated, err := readLog(endless{}, maxTail)
+	if err != nil || !truncated || len(lines) == 0 || len(lines) > maxTail {
+		t.Fatalf("endless log: %d lines, truncated %v, err %v", len(lines), truncated, err)
 	}
 }
 
