@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: node-probe, namespace: monitoring}
+spec:
+  selector: {matchLabels: {app: node-probe}}
+  template:
+    metadata: {labels: {app: node-probe}}
+    spec:
+      containers:
+        - name: probe
+          image: busybox:1.37
+          command: ["sh", "-c", "while true; do sleep 60; done"]
+          resources: {requests: {cpu: 5m, memory: 4Mi}}

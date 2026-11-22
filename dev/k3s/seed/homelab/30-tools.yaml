@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: recipes, namespace: tools}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: recipes}}
+  template:
+    metadata: {labels: {app: recipes}}
+    spec:
+      containers:
+        - name: recipes
+          image: nginx:alpine
+          resources: {requests: {cpu: 5m, memory: 8Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: recipes, namespace: tools}
+spec:
+  selector: {app: recipes}
+  ports: [{port: 80}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: feed-sync, namespace: tools}
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: sync
+              image: busybox:1.37
+              command: ["sh", "-c", "echo fetching feeds; echo 'upstream returned 503' >&2; exit 1"]

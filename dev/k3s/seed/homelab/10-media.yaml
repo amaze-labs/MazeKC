@@ -1,0 +1,98 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: photo-server-config, namespace: media}
+data:
+  library: /photos
+  thumbnails: "true"
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: photo-ml-db, namespace: media}
+type: Opaque
+stringData:
+  username: photoml
+  password: not-a-real-password-1234
+  url: postgres://photoml:not-a-real-password-1234@db.invalid:5432/photoml
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: photo-library, namespace: media}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: photo-server, namespace: media}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: photo-server}}
+  template:
+    metadata: {labels: {app: photo-server}}
+    spec:
+      containers:
+        - name: web
+          image: nginx:alpine
+          ports: [{containerPort: 80}]
+          resources: {requests: {cpu: 10m, memory: 16Mi}}
+          volumeMounts:
+            - {name: cfg, mountPath: /etc/photo-config}
+      volumes:
+        - name: cfg
+          configMap: {name: photo-server-config}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: photo-server, namespace: media}
+spec:
+  selector: {app: photo-server}
+  ports: [{port: 80, targetPort: 80}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: photo-server, namespace: media}
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: photos.example.test
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: photo-server, port: {number: 80}}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: photo-ml, namespace: media}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: photo-ml}}
+  template:
+    metadata: {labels: {app: photo-ml}}
+    spec:
+      containers:
+        - name: ml
+          image: busybox:1.37
+          # Allocates well past the 16Mi limit: OOMKilled, then CrashLoopBackOff.
+          command: ["sh", "-c", "echo loading model; x=$(head -c 67108864 /dev/zero | tr '\\0' 'a'); echo done"]
+          resources:
+            requests: {cpu: 10m, memory: 8Mi}
+            limits: {memory: 16Mi}
+          env:
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: photo-ml-db, key: password}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: transcoder, namespace: media}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: transcoder}}
+  template:
+    metadata: {labels: {app: transcoder}}
+    spec:
+      nodeSelector: {example.com/gpu: nvidia}
+      containers:
+        - name: transcoder
+          image: busybox:1.37
+          command: ["sleep", "3600"]
+          resources: {requests: {cpu: 50m, memory: 32Mi}}

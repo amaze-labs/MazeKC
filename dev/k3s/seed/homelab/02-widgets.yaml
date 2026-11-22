@@ -1,0 +1,9 @@
+apiVersion: example.com/v1
+kind: Widget
+metadata: {name: sprocket, namespace: apps}
+spec: {size: small}
+---
+apiVersion: example.com/v1
+kind: Widget
+metadata: {name: cog, namespace: apps}
+spec: {size: large}
