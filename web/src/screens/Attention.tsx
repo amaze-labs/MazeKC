@@ -93,7 +93,7 @@ export function Attention() {
                     back="Attention"
                     name={it.ref.name}
                     status={it.status}
-                    sub={[it.ref.kind, it.ref.namespace, whyOf(it), foldedNote(it)].filter(Boolean).join(' · ')}
+                    sub={[it.ref.kind, it.ref.namespace, foldedNote(it), whyOf(it)].filter(Boolean).join(' · ')}
                     aside={it.since ? age(it.since) : undefined}
                   />
                 </li>

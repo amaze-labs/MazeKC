@@ -8,10 +8,13 @@ import type { AttentionItem } from './api'
 
 const plural = (n: number, one: string) => `+${n} ${n === 1 ? one : `${one}s`}`
 
-/** "+1 job · +3 pods", or "" when nothing was folded into the row. */
+/**
+ * "+3 pods", or "+2 jobs" under a CronJob (their pods go with them: one
+ * short token, so it survives the phone's truncated line), or "" when
+ * nothing was folded into the row.
+ */
 export function foldedNote(it: Pick<AttentionItem, 'pods' | 'jobs'>): string {
-  const parts: string[] = []
-  if (it.jobs) parts.push(plural(it.jobs, 'job'))
-  if (it.pods) parts.push(plural(it.pods, 'pod'))
-  return parts.join(' · ')
+  if (it.jobs) return plural(it.jobs, 'job')
+  if (it.pods) return plural(it.pods, 'pod')
+  return ''
 }
