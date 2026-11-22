@@ -178,11 +178,17 @@ export interface Logs {
   truncated: boolean
 }
 
+/**
+ * One cause: an object in bad/warn, with the failing pods (and, under a
+ * CronJob, the Jobs) of that object folded into it and counted.
+ */
 export interface AttentionItem {
   cluster: string
   ref: ResourceRef
   status: Status
   since?: string
+  pods?: number
+  jobs?: number
 }
 export interface Attention {
   items: AttentionItem[]
