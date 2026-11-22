@@ -184,13 +184,17 @@ func (t *Triage) allSynced() bool {
 }
 
 // watchSync flips Health().Synced once the triage set has synced and
-// announces it with a summary change.
+// announces it: one change per kind (the lists served before were not live)
+// and a summary change.
 func (c *Cluster) watchSync(ctx context.Context) {
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		if c.triage.allSynced() {
 			c.synced.Store(true)
+			for _, k := range triageKinds {
+				c.publishKind(k.gvr)
+			}
 			c.publishSummary()
 			return
 		}
