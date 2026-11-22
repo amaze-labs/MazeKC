@@ -34,6 +34,8 @@ export interface Event {
   firstSeen: string
   lastSeen: string
   object: ResourceRef
+  /** The tag's tone, graded by the server: a grave Warning is bad, another warn, Normal unknown. */
+  tone: Extract<State, 'bad' | 'warn' | 'unknown'>
 }
 
 /** cpu in cores, memory in bytes; used is null without metrics-server. */

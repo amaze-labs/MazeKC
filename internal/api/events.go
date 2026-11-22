@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 
 	"github.com/amaze-labs/MazeKC/internal/cluster"
+	"github.com/amaze-labs/MazeKC/internal/status"
 )
 
 const (
@@ -30,6 +31,8 @@ type Event struct {
 	FirstSeen string `json:"firstSeen"`
 	LastSeen  string `json:"lastSeen"`
 	Object    Ref    `json:"object"`
+	// Tone grades the event's tag (status.EventTone): bad, warn or unknown.
+	Tone status.State `json:"tone"`
 
 	last time.Time
 }
@@ -107,10 +110,12 @@ func toEvent(clusterName string, rs *resolver, e *corev1.Event, first, last time
 	}
 	count = max(count, 1)
 	io := e.InvolvedObject
+	typ := eventType(e)
 	return Event{
-		Cluster: clusterName, Type: eventType(e), Reason: e.Reason, Message: e.Message, Count: count,
+		Cluster: clusterName, Type: typ, Reason: e.Reason, Message: e.Message, Count: count,
 		FirstSeen: rfc3339(first), LastSeen: rfc3339(last),
 		Object: rs.ref(io.APIVersion, io.Kind, io.Namespace, io.Name),
+		Tone:   status.EventTone(typ, e.Reason),
 		last:   last,
 	}
 }

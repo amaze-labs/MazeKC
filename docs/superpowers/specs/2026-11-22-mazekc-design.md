@@ -106,7 +106,9 @@ Resource refs in URLs: `group` is `core` for the core group; cluster-scoped obje
 
 ```ts
 interface ResourceRef { group: string; version: string; resource: string; kind: string; namespace?: string; name: string }
-interface Event { cluster: string; type: 'Normal'|'Warning'; reason: string; message: string; count: number; firstSeen: string; lastSeen: string; object: ResourceRef }
+interface Event { cluster: string; type: 'Normal'|'Warning'; reason: string; message: string; count: number; firstSeen: string; lastSeen: string; object: ResourceRef; tone: 'bad'|'warn'|'unknown' }
+// tone = the reason tag's colour, graded by status.EventTone: Warning with a grave reason
+// (/backoff|crash|oom|kill|evict|^failed$|^error$/i) → bad, other Warning → warn, Normal → unknown.
 interface Quantity { used: number|null; allocatable: number; requested: number }   // cpu in cores, memory in bytes
 interface ClusterSummary {
   name: string; color: string; context?: string; reachable: boolean; synced: boolean

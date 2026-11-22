@@ -95,6 +95,7 @@ type jsonEvent struct {
 	FirstSeen string  `json:"firstSeen"`
 	LastSeen  string  `json:"lastSeen"`
 	Object    jsonRef `json:"object"`
+	Tone      string  `json:"tone"`
 }
 
 func TestClustersHandler(t *testing.T) {
@@ -246,6 +247,10 @@ func TestOverviewCategoriesAndWarnings(t *testing.T) {
 	}
 	if body.Warnings[0].Reason != "BackOff" || body.Warnings[1].Reason != "FailedScheduling" {
 		t.Fatalf("warnings order = %+v", body.Warnings)
+	}
+	// The tag's tone is graded by the server: a back-off is grave.
+	if body.Warnings[0].Tone != "bad" || body.Warnings[1].Tone != "warn" {
+		t.Fatalf("warnings tone = %+v", body.Warnings)
 	}
 	ev := body.Warnings[0]
 	if ev.Cluster != "homelab" || ev.Type != "Warning" || ev.Count != 3 || ev.Object.Kind != "Pod" ||
@@ -491,7 +496,7 @@ func TestDetailPodContainersOwnersRelated(t *testing.T) {
 	if len(d.Containers) != 1 || d.Containers[0].Restarts != 14 || d.Containers[0].State.Label != "CrashLoopBackOff" {
 		t.Fatalf("containers = %+v", d.Containers)
 	}
-	if len(d.Events) != 3 || d.Events[0].Reason != "Pulled" {
+	if len(d.Events) != 3 || d.Events[0].Reason != "Pulled" || d.Events[0].Tone != "unknown" || d.Events[1].Tone != "bad" {
 		t.Fatalf("events = %+v", d.Events)
 	}
 	if d.Conditions == nil || d.Facts == nil {
@@ -815,6 +820,12 @@ func TestEventsCapped(t *testing.T) {
 	for i := 1; i < len(body.Events); i++ {
 		if body.Events[i].LastSeen > body.Events[i-1].LastSeen {
 			t.Fatalf("not newest first at %d", i)
+		}
+	}
+	tone := map[string]string{"Normal": "unknown", "Warning": "warn"}
+	for _, e := range body.Events {
+		if e.Tone != tone[e.Type] {
+			t.Fatalf("%s %s tone = %q", e.Type, e.Reason, e.Tone)
 		}
 	}
 	get(t, a, "/api/events?type=Warning&cluster=homelab", 200, &body)
