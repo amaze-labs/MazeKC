@@ -1,8 +1,10 @@
 # Kubernetes access
 
-KubeMaze only reads. It calls `get`, `list` and `watch` on resources and `get`
-on the `pods/log` subresource, and nothing else — there is no code path that
-creates, changes, deletes, executes or forwards. This page shows the matching
+KubeMaze only reads. It calls `list` and `watch` on resources and `get` on
+the `pods/log` subresource, and nothing else — there is no code path that
+creates, changes, deletes, executes or forwards. Even a single object is read
+with a `list` restricted to its name, so the credential never needs `get` on
+anything but logs. This page shows the matching
 role, how to give KubeMaze a credential on a remote cluster, and what it looks
 like when the credential can read less.
 
@@ -10,7 +12,7 @@ like when the credential can read less.
 - [A remote cluster: ServiceAccount and token](#a-remote-cluster-serviceaccount-and-token)
 - [In-cluster mode](#in-cluster-mode)
 - [Less access](#less-access)
-- [What the wildcard grants beyond KubeMaze's needs](#what-the-wildcard-grants-beyond-kubemazes-needs)
+- [Why the role has no get](#why-the-role-has-no-get)
 - [Secrets](#secrets)
 
 ## The kubemaze-reader ClusterRole
@@ -23,7 +25,7 @@ metadata:
 rules:
   - apiGroups: ["*"]
     resources: ["*"]
-    verbs: ["get", "list", "watch"]
+    verbs: ["list", "watch"]
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]
@@ -33,8 +35,11 @@ This is `deploy/k8s/clusterrole.yaml`. The wildcard is what lets KubeMaze show
 every kind the API server offers, custom resources included, without being
 told about them; it covers nodes, namespaces, workloads, events, the
 `metrics.k8s.io` usage figures when metrics-server is installed, and Secrets
-(see [What the wildcard grants](#what-the-wildcard-grants-beyond-kubemazes-needs)). Discovery (`/api`, `/apis`) and `/version` are open
-to any authenticated identity by default and need no rule.
+(see [Secrets](#secrets)). It grants only `list` and `watch`
+([why no `get`](#why-the-role-has-no-get)), plus `get` on `pods/log` for the
+Logs tab. Discovery (`/api`, `/apis`) and `/version` are open to any
+authenticated identity by default (the built-in `system:discovery` and
+`system:public-info-viewer` roles) and need no rule.
 
 ## A remote cluster: ServiceAccount and token
 
@@ -89,8 +94,11 @@ Check what the credential may do before handing the file over:
 
 ```bash
 kubectl --kubeconfig=homelab.yaml auth can-i list pods --all-namespaces      # yes
-kubectl --kubeconfig=homelab.yaml auth can-i get pods/log -n default         # yes
-kubectl --kubeconfig=homelab.yaml auth can-i delete pods -n default          # no
+kubectl --kubeconfig=homelab.yaml auth can-i get pods --subresource=log -n default     # yes
+kubectl --kubeconfig=homelab.yaml auth can-i get pods -n default                       # no
+kubectl --kubeconfig=homelab.yaml auth can-i get nodes --subresource=proxy             # no
+kubectl --kubeconfig=homelab.yaml auth can-i create pods --subresource=exec -n default # no
+kubectl --kubeconfig=homelab.yaml auth can-i delete pods -n default                    # no
 ```
 
 Mount `homelab.yaml` read-only into the container and reference it:
@@ -141,24 +149,33 @@ cluster-wide, for them to be complete. Without `get` on `pods/log`, only a
 pod's Logs tab is affected. Without metrics-server, or without access to
 `metrics.k8s.io`, usage figures are simply absent.
 
-## What the wildcard grants beyond KubeMaze's needs
+## Why the role has no get
 
-`resources: ["*"]` is every resource **and every subresource**, so the token
-can `get` Secrets and also subresources such as `nodes/proxy`, `pods/proxy`
-and `pods/exec`. KubeMaze never calls any of them (it has no code path for
-it), but the token inside a kubeconfig is only as read-only as its role:
-anyone who steals the kubeconfig gets what the role says, not what KubeMaze
-does. `nodes/proxy` in particular reaches the kubelet API, which on many
-clusters can run commands in pods. If the cluster is one where that matters,
-use the explicit form below instead of the wildcard.
+`resources: ["*"]` is every resource **and every subresource**. With `get` on
+it, a token could also `get` `nodes/proxy`, `pods/proxy` and `pods/exec`;
+`nodes/proxy` in particular reaches the kubelet API, which on many clusters can
+run commands in pods. A kubeconfig is only as read-only as its role: whoever
+steals it gets what the role says, not what KubeMaze does.
+
+KubeMaze therefore never sends a `get` for an object. Lists, the cluster
+overview and the aggregated screens come from watch caches (`list` and
+`watch`); an object's detail, the owner walk (Pod → ReplicaSet → Deployment),
+the reveal endpoint and a pod's usage figures read the object with a `list`
+restricted to its name (`fieldSelector=metadata.name=<name>`, in its
+namespace), and keep a watch cache of the kind while it is being looked at.
+`list` and `watch` reach no subresource that proxies or executes: the API
+server checks those as `get` or `create` on the subresource. The only `get`
+left is on `pods/log`, which the Logs tab needs and which reads, nothing more.
 
 ## Secrets
 
 KubeMaze itself replaces every Secret value with its size before it answers,
 drops the `last-applied-configuration` annotation (which holds the data) and
 can reveal one value at a time only when `secrets.revealValues` is `true`.
-The wildcard role, however, lets the credential read the values directly with
-`kubectl`. To keep Secrets, and the subresources above, out of reach of the
+The default role still grants `list` on Secrets, though, and a list carries
+the values: the credential can read them directly with
+`kubectl get secrets -o yaml`. This is deliberate, so that KubeMaze can show
+Secrets' keys and sizes out of the box. To keep Secrets out of reach of the
 ServiceAccount token, replace the wildcard with the kinds you want visible —
 the triage set plus whatever you care about:
 
@@ -167,19 +184,18 @@ rules:
   - apiGroups: [""]
     resources: ["nodes", "namespaces", "pods", "events", "services", "endpoints",
                 "configmaps", "persistentvolumes", "persistentvolumeclaims"]
-    verbs: ["get", "list", "watch"]
+    verbs: ["list", "watch"]
   - apiGroups: ["apps", "batch", "networking.k8s.io"]
     resources: ["*"]
-    verbs: ["get", "list", "watch"]
+    verbs: ["list", "watch"]
   - apiGroups: ["metrics.k8s.io"]
     resources: ["nodes", "pods"]
-    verbs: ["get", "list"]
+    verbs: ["list"]
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]
 ```
 
-(`apps`, `batch` and `networking.k8s.io` have no subresource that executes
-anything; their `*` is limited to status and scale.) Secrets then appear as
+Secrets then appear as
 **No access**, like any other kind left out, and custom resources need their
 own rule each.

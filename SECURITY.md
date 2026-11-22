@@ -29,9 +29,9 @@ The server and PWA (`ghcr.io/amaze-labs/kubemaze`) and the example manifests in
 
 ## What KubeMaze promises
 
-- **Read-only**: it calls only `get`, `list` and `watch` on resources and
-  `get` on `pods/log`. A finding that makes it send anything else to an API
-  server is a vulnerability.
+- **Read-only**: it calls only `list` and `watch` on resources and `get` on
+  `pods/log`. A finding that makes it send anything else to an API server is
+  a vulnerability.
 - **Secrets stay on the server**: every response replaces Secret values with
   their size, and a value can leave only through the `reveal` endpoint, one at
   a time, only when `secrets.revealValues` is `true`.
@@ -75,10 +75,13 @@ These are documented choices:
   the process's memory, or the cluster credential the role grants, can read
   them. Give KubeMaze a role without `secrets` if that matters
   ([Kubernetes access](docs/kubernetes-access.md#secrets)).
-- **The reader ClusterRole is broad by design.** Its wildcard covers every
-  kind, so KubeMaze can show custom resources it has never heard of; it also
-  covers subresources such as `nodes/proxy`. A kubeconfig made from that role
-  is only as read-only as the role. The explicit alternative is in
+- **The reader ClusterRole is broad by design, but only lists.** Its wildcard
+  covers every kind, so KubeMaze can show custom resources it has never heard
+  of. It grants `list` and `watch` only (plus `get` on `pods/log`), so it does
+  not reach `nodes/proxy`, `pods/proxy` or `pods/exec`, which the API server
+  checks as `get`/`create`. It does let the credential list Secrets, values
+  included: a kubeconfig made from it is only as read-only, and as discreet,
+  as the role. The explicit alternative without Secrets is in
   [Kubernetes access](docs/kubernetes-access.md#secrets).
 - **`secrets.revealValues: true` is a decision.** With it on, a signed-in
   session can read one Secret value at a time, and each reveal is logged by
