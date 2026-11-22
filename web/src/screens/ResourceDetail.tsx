@@ -311,12 +311,20 @@ function Events({ d }: { d: Detail }) {
 /**
  * A Secret's keys and sizes. Values stay on the server; when it allows it,
  * one value at a time is fetched on request, held only in this component's
- * state (never in the query cache), and dropped on Hide or when leaving. A
+ * state (never in the query cache), and dropped on Hide, when leaving, and
+ * when the page is hidden (so an app switcher's snapshot never holds it). A
  * value that is not text comes base64-encoded and is labelled so.
  */
 function SecretKeys({ d, cluster }: { d: Detail; cluster: string }) {
   const s = d.secret!
   const [shown, setShown] = useState<({ key: string } & Revealed) | null>(null)
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) setShown(null)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const reveal = async (key: string) => {
@@ -324,7 +332,8 @@ function SecretKeys({ d, cluster }: { d: Detail; cluster: string }) {
     setError(null)
     try {
       const r = await revealSecret(cluster, d.ref.namespace ?? '', d.ref.name, key)
-      setShown({ key, ...r })
+      // Revealed while the page went to the background: don't keep it.
+      setShown(document.hidden ? null : { key, ...r })
     } catch (err) {
       setShown(null)
       setError(err instanceof ApiError && err.status === 403 ? 'The server does not allow revealing values.' : (err as Error).message)
