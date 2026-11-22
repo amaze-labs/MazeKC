@@ -38,7 +38,11 @@ secrets:
 raw text) is replaced by that environment variable, so a path or a name can
 come from the environment. A reference to a variable that is **unset or empty**
 stops start-up and names every such variable; it is never read as an empty
-string. Validation reports every problem at once, not only the first. The
+string. The value is pasted in as it is, so a value holding a line break
+also stops start-up (it could add keys to the file), naming the variable but
+never the value; quote the reference (`"${VAR}"`) when a value may contain
+` #` or `: `, which YAML would otherwise read as a comment or a key.
+Validation reports every problem at once, not only the first. The
 file holds a single YAML document: a second one (after a `---` line) stops
 start-up rather than being ignored.
 

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -112,24 +113,32 @@ func (c *Config) validate() error {
 
 // expandEnv replaces ${VAR} with the environment value. An unset or empty
 // variable is an error naming every such variable; it is never softened into
-// an empty string.
+// an empty string. The value is pasted into the raw text, so one holding a
+// line break (which could add keys, such as secrets.revealValues) is an
+// error too, naming the variable and never the value.
 func expandEnv(s string) (string, error) {
-	var missing []error
+	var errs []error
 	seen := map[string]bool{}
 	out := envRef.ReplaceAllStringFunc(s, func(ref string) string {
 		name := ref[2 : len(ref)-1]
 		val, ok := os.LookupEnv(name)
-		if !ok || val == "" {
-			if !seen[name] {
-				seen[name] = true
-				missing = append(missing, fmt.Errorf("config: environment variable %s is referenced but not set", name))
-			}
-			return ""
+		var bad error
+		switch {
+		case !ok || val == "":
+			bad = fmt.Errorf("config: environment variable %s is referenced but not set", name)
+		case strings.ContainsAny(val, "\r\n"):
+			bad = fmt.Errorf("config: environment variable %s contains a line break, which is not allowed in a ${VAR} value", name)
+		default:
+			return val
 		}
-		return val
+		if !seen[name] {
+			seen[name] = true
+			errs = append(errs, bad)
+		}
+		return ""
 	})
-	if len(missing) > 0 {
-		return "", errors.Join(missing...)
+	if len(errs) > 0 {
+		return "", errors.Join(errs...)
 	}
 	return out, nil
 }
