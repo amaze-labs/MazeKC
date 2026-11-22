@@ -12,7 +12,8 @@
  *
  * The EventSource is closed while the page is hidden or the device offline;
  * on the way back it reopens and, once it is open again, everything is
- * invalidated exactly once, because events were missed meanwhile. Its state is what the screens call "live": nothing else may.
+ * invalidated exactly once, because events were missed meanwhile. Its state
+ * is what the screens call "live": nothing else may.
  */
 import { useSyncExternalStore } from 'react'
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
