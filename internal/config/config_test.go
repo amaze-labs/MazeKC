@@ -125,6 +125,26 @@ func TestLoadMissingEnv(t *testing.T) {
 	}
 }
 
+// A value is pasted into the raw text: a line break in it could add keys
+// (turn on revealValues). It is refused, naming the variable, never the value.
+func TestLoadRejectsMultilineEnv(t *testing.T) {
+	for name, val := range map[string]string{
+		"newline": "/k.yaml\nsecrets:\n  revealValues: true",
+		"return":  "/k.yaml\rsecrets-value",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("KC_PATH", val)
+			_, err := Load(writeConfig(t, "clusters:\n  - name: a\n    kubeconfig: ${KC_PATH}\n"))
+			if err == nil || !strings.Contains(err.Error(), "KC_PATH") || !strings.Contains(err.Error(), "line break") {
+				t.Fatalf("err = %v, want one naming KC_PATH and the line break", err)
+			}
+			if strings.Contains(err.Error(), "secrets") {
+				t.Fatalf("err = %v carries the value", err)
+			}
+		})
+	}
+}
+
 func TestLoadJoinsErrors(t *testing.T) {
 	_, err := Load(writeConfig(t, "clusters:\n  - name: first\n  - name: second\n"))
 	if err == nil {
