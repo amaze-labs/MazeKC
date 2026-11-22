@@ -87,6 +87,31 @@ func TestPodInitRunning(t *testing.T) {
 	expect(t, Of(p, testNow), Progress, "Init:1/2")
 }
 
+func TestPodInitSidecarStarted(t *testing.T) {
+	// A native sidecar (an init container with restartPolicy Always) never
+	// terminates: once started it no longer holds initialisation back.
+	always := corev1.ContainerRestartPolicyAlways
+	p := pod(corev1.PodPending, corev1.ContainerStatus{Name: "app", State: waiting("ContainerCreating")})
+	p.Spec.InitContainers = []corev1.Container{{Name: "migrate"}, {Name: "proxy", RestartPolicy: &always}}
+	p.Status.InitContainerStatuses = []corev1.ContainerStatus{
+		{Name: "migrate", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0, Reason: "Completed"}}},
+		{Name: "proxy", Started: ptr(true), State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+	}
+	expect(t, Of(p, testNow), Progress, "ContainerCreating")
+
+	// Running but its startup probe has not passed yet: not done.
+	p.Status.InitContainerStatuses[1].Started = ptr(false)
+	expect(t, Of(p, testNow), Progress, "Init:1/2")
+
+	// No started flag reported: running is enough.
+	p.Status.InitContainerStatuses[1].Started = nil
+	expect(t, Of(p, testNow), Progress, "ContainerCreating")
+
+	// Still waiting to start: not done.
+	p.Status.InitContainerStatuses[1].State = corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "PodInitializing"}}
+	expect(t, Of(p, testNow), Progress, "Init:1/2")
+}
+
 func TestPodInitFailed(t *testing.T) {
 	p := pod(corev1.PodPending)
 	p.Spec.InitContainers = []corev1.Container{{Name: "i1"}}

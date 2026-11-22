@@ -60,9 +60,19 @@ func podStatus(p *corev1.Pod, now time.Time) Status {
 			return Status{State: Warn, Label: "Pending", Reason: c.Reason, Message: c.Message}
 		}
 		if n := len(p.Spec.InitContainers); n > 0 {
+			// A native sidecar (restartPolicy Always) never terminates: it is
+			// done once started, as the kubelet then moves on to the next one.
+			sidecar := make(map[string]bool, n)
+			for _, c := range p.Spec.InitContainers {
+				sidecar[c.Name] = c.RestartPolicy != nil && *c.RestartPolicy == corev1.ContainerRestartPolicyAlways
+			}
 			done := 0
 			for i := range p.Status.InitContainerStatuses {
-				if t := p.Status.InitContainerStatuses[i].State.Terminated; t != nil && t.ExitCode == 0 {
+				cs := &p.Status.InitContainerStatuses[i]
+				switch t := cs.State.Terminated; {
+				case t != nil && t.ExitCode == 0:
+					done++
+				case sidecar[cs.Name] && (cs.Started != nil && *cs.Started || cs.Started == nil && cs.State.Running != nil):
 					done++
 				}
 			}
