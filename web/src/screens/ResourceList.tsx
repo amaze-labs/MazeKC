@@ -11,7 +11,7 @@ import { useWidth } from '../lib/media'
 import { useNamespace } from '../lib/namespace'
 import { backState } from '../lib/nav'
 import { clusterPath, refPath } from '../lib/paths'
-import { keys, useKinds, useList } from '../lib/queries'
+import { keys, useClusters, useKinds, useList } from '../lib/queries'
 import { matchesFilter, rowFacts, sortItems, truncatedNote, type SortBy } from '../lib/rows'
 import { useSelectedPath } from '../lib/selected'
 import { liveLabel, useLive } from '../lib/stream'
@@ -64,6 +64,10 @@ export function ResourceList() {
 /** "homelab · 17 · 6 need a look · live 3s ago" under a list's title. */
 export function ListSummary({ cluster, list, updatedAt, failed }: { cluster: string; list?: List; updatedAt: number; failed: boolean }) {
   const live = useLive()
+  // An unreachable cluster's list comes from the server's cache: as old as
+  // the cluster's lastSeen, however recent the fetch.
+  const c = useClusters().data?.find((x) => x.name === cluster)
+  const asOf = c && !c.reachable && c.lastSeen ? c.lastSeen : undefined
   if (!list) return <p className="t-sub mt-1">{cluster}</p>
   // A capped list still holds every bad and warn item: these counts are whole.
   const bad = list.items.filter((i) => i.status.state === 'bad').length
@@ -74,7 +78,7 @@ export function ListSummary({ cluster, list, updatedAt, failed }: { cluster: str
       {bad > 0 && <span className="text-bad"> · {bad} failing</span>}
       {warn > 0 && <span className="text-warn"> · {warn} pending</span>}
       {' · '}
-      {liveLabel(live, { dataUpdatedAt: updatedAt, isError: failed, live: list.live })}
+      {liveLabel(live, { dataUpdatedAt: updatedAt, isError: failed, live: list.live, asOf })}
     </p>
   )
 }
