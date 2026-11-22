@@ -58,7 +58,7 @@ func (a *API) handleSearch(w http.ResponseWriter, r *http.Request) {
 			case !strings.Contains(name, q):
 				return
 			}
-			out = append(out, SearchResult{Cluster: c.Name(), Ref: o.ref(), Status: status.Of(o.obj, now), score: score, order: order[c]})
+			out = append(out, SearchResult{Cluster: c.Name(), Ref: o.ref(), Status: statusOf(c, o.obj, now), score: score, order: order[c]})
 		})
 		return out
 	}) {

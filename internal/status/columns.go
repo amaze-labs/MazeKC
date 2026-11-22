@@ -170,7 +170,12 @@ func Cells(obj runtime.Object, now time.Time) map[string]string {
 
 // Hint is the one-line why of a status ("14 restarts", "Unschedulable"), or "".
 func Hint(obj runtime.Object, now time.Time) string {
-	s := Of(obj, now)
+	return HintFor(obj, Of(obj, now))
+}
+
+// HintFor is Hint for an object whose status s is already known (from
+// OfOwned, for instance).
+func HintFor(obj runtime.Object, s Status) string {
 	if s.State != Bad && s.State != Warn {
 		return ""
 	}

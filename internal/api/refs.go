@@ -291,3 +291,31 @@ func since(obj runtime.Object) time.Time {
 	}
 	return latest
 }
+
+// statusOf is obj's display status as every screen shows it: status.OfOwned
+// fed from c's caches with what obj owns (a StatefulSet's pods, a CronJob's
+// Jobs). It never contacts the API server.
+func statusOf(c *cluster.Cluster, obj runtime.Object, now time.Time) status.Status {
+	var owned status.Owned
+	switch o := obj.(type) {
+	case *appsv1.StatefulSet:
+		if pods, err := c.Triage().Pods().Pods(o.Namespace).List(labels.Everything()); err == nil {
+			for _, p := range pods {
+				if ownedBy(p, string(o.UID)) {
+					owned.Pods = append(owned.Pods, p)
+				}
+			}
+		}
+	case *batchv1.CronJob:
+		if jobs, err := c.Triage().Jobs().Jobs(o.Namespace).List(labels.Everything()); err == nil {
+			for _, j := range jobs {
+				if ownedBy(j, string(o.UID)) {
+					owned.Jobs = append(owned.Jobs, j)
+				}
+			}
+		}
+	default:
+		return status.Of(obj, now)
+	}
+	return status.OfOwned(obj, owned, now)
+}

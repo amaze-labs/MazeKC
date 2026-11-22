@@ -95,8 +95,9 @@ type State = 'ok' | 'progress' | 'warn' | 'bad' | 'done' | 'unknown'
 interface Status { state: State; label: string; reason?: string; message?: string }
 ```
 - Pod: `bad` for CrashLoopBackOff, ImagePullBackOff/ErrImagePull, CreateContainerConfigError, OOMKilled-last-and-waiting, Failed/Error, Running-but-not-ready for > 2 min; `warn` for Pending (reason from conditions/events, e.g. Unschedulable, FailedMount), Unknown node; `progress` for ContainerCreating/PodInitializing/Terminating; `done` for Succeeded; `ok` Running and ready. Label = the most specific reason (`CrashLoopBackOff`, `Not ready`, `Pending`, `Running`, `Completed`).
-- Deployment/StatefulSet/DaemonSet: `bad` when available < desired and not progressing (or ProgressDeadlineExceeded), `progress` while rolling out, `ok` Available, `done`/`unknown` for scaled to 0 (`label: Scaled to 0`, state `unknown`).
-- Job: `progress` running, `done` complete, `bad` failed. CronJob: `ok` scheduled, `unknown` suspended, `bad` when its last job failed.
+- Deployment/StatefulSet/DaemonSet: `bad` when available < desired and not progressing (or ProgressDeadlineExceeded), `progress` while rolling out, `ok` Available, `done`/`unknown` for scaled to 0 (`label: Scaled to 0`, state `unknown`). A StatefulSet whose scale-up is blocked (fewer replicas than desired, no rollout, a replica not ready for over the pods' 2-minute grace, judged from its cached pods) is `bad` "Unavailable" (reason `ScaleUpBlocked`), not "Rolling out".
+- Job: `progress` running, `done` complete, `bad` failed. CronJob: `ok` scheduled, `unknown` suspended, `bad` when its last job failed — judged from its newest owned Job in the cache (failed → `bad` "Last run failed", complete → "Scheduled"); without owned Jobs, from `lastScheduleTime` vs `lastSuccessfulTime` with a 2-minute grace.
+- Rules that need owned objects (the two above) live in `internal/status` like every other rule (`OfOwned`); the api layer only feeds them from the triage caches.
 - Node: `bad` NotReady, `warn` any pressure or cordoned (`SchedulingDisabled`), `ok` Ready.
 - PVC: `ok` Bound, `warn` Pending, `bad` Lost. PV similar. Service: `ok`, `warn` when a selector matches no ready endpoint (on detail only). Namespace: `progress` Terminating. Generic: Ready/Available condition True → ok, False → bad; phase mapping; else `unknown` with label `—`.
 

@@ -87,7 +87,7 @@ func (a *API) handleDetail(w http.ResponseWriter, r *http.Request) {
 	rs := newResolver(ctx, c)
 	d := Detail{
 		Ref:        Ref{Group: k.Group, Version: k.Version, Resource: k.Resource, Kind: k.Kind, Namespace: ns, Name: name},
-		Status:     status.Of(obj, now),
+		Status:     statusOf(c, obj, now),
 		Facts:      orEmpty(status.Facts(obj)),
 		Conditions: orEmpty(status.Conditions(obj)),
 		Owners:     a.owners(ctx, c, rs, obj),
