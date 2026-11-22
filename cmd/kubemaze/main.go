@@ -87,6 +87,20 @@ func runCheck(args []string) error {
 	return nil
 }
 
+// passwordHashFromEnv reads KUBEMAZE_PASSWORD_HASH and refuses anything but
+// a bcrypt hash: a mangled one would start fine, then turn every login away
+// as a wrong password until the limiter locked the owner out.
+func passwordHashFromEnv() (string, error) {
+	h := os.Getenv("KUBEMAZE_PASSWORD_HASH")
+	if h == "" {
+		return "", errors.New("KUBEMAZE_PASSWORD_HASH is not set; generate one with: kubemaze hash")
+	}
+	if err := auth.CheckHash(h); err != nil {
+		return "", errors.New("KUBEMAZE_PASSWORD_HASH is not a bcrypt hash — quote it in .env (single quotes, so its $ signs are not expanded); generate one with: kubemaze hash")
+	}
+	return h, nil
+}
+
 func runServe(args []string) error {
 	path, err := configPath("serve", args)
 	if err != nil {
@@ -96,9 +110,9 @@ func runServe(args []string) error {
 	if err != nil {
 		return err
 	}
-	passwordHash := os.Getenv("KUBEMAZE_PASSWORD_HASH")
-	if passwordHash == "" {
-		return errors.New("KUBEMAZE_PASSWORD_HASH is not set; generate one with: kubemaze hash")
+	passwordHash, err := passwordHashFromEnv()
+	if err != nil {
+		return err
 	}
 	rawKey := os.Getenv("KUBEMAZE_SESSION_KEY")
 	if rawKey == "" {
