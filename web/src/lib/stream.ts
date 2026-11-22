@@ -5,21 +5,35 @@
  *
  * - `clusters` → the clusters list, attention, every overview, events.
  * - `changed {cluster, group, version, resource, namespace}` → that
- *   cluster's overview and kinds, the lists of that kind, and the details
- *   in that namespace (their related objects and events live there).
+ *   cluster's overview and kinds, the lists of that kind, the details in
+ *   that namespace (their related objects and events live there); the
+ *   events lists for a change to events; attention and the clusters list
+ *   for a change to a triage kind.
  *
  * The EventSource is closed while the page is hidden or the device offline;
- * on the way back it reopens and everything is invalidated, because events
- * were missed. Its state is what the screens call "live": nothing else may.
+ * on the way back it reopens and, once it is open again, everything is
+ * invalidated exactly once, because events were missed meanwhile. Its state is what the screens call "live": nothing else may.
  */
 import { useSyncExternalStore } from 'react'
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import { groupOf, network, session, type Changed } from './api'
 import { ago } from './format'
 
+/** The kinds the server caches for triage, as group/resource: their changes move attention and the cluster summaries. */
+const TRIAGE = new Set(['/pods', '/nodes', 'apps/deployments', 'apps/statefulsets', 'apps/daemonsets', 'batch/jobs', 'batch/cronjobs'])
+const isEvents = (ch: Changed) => ch.resource === 'events' && (ch.group === '' || ch.group === 'events.k8s.io')
+
 /** Whether a `changed` event makes the query under `key` stale. Pure. */
 export function affectedBy(key: QueryKey, ch: Changed): boolean {
   const [kind, cluster] = key
+  switch (kind) {
+    case 'attention':
+    case 'clusters':
+      return TRIAGE.has(`${ch.group}/${ch.resource}`)
+    case 'events':
+      // ['events', cluster, type]; cluster "" = every cluster.
+      return isEvents(ch) && (!cluster || cluster === ch.cluster)
+  }
   if (cluster !== ch.cluster) return false
   switch (kind) {
     case 'overview':
@@ -145,8 +159,10 @@ export function startStream(qc: QueryClient): () => void {
       close()
       missed = true
     } else {
+      // `missed` makes onopen invalidate everything, once, when the stream
+      // is back: invalidating here too would refetch twice, the first time
+      // racing the reconnect.
       open()
-      invalidateAll()
     }
   }
   const onOffline = () => {
@@ -155,8 +171,7 @@ export function startStream(qc: QueryClient): () => void {
     setState('offline')
   }
   const onOnline = () => {
-    open()
-    invalidateAll()
+    open() // see onVisibility: onopen does the one invalidate-all
   }
 
   document.addEventListener('visibilitychange', onVisibility)
