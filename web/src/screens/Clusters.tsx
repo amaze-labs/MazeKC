@@ -135,7 +135,7 @@ function PodSummary({ clusters, all }: { clusters: ClusterSummary[]; all: Cluste
 function Tile({ n, label, note, fill, alarm = false }: { n: number; label: string; note: string; fill: string; alarm?: boolean }) {
   return (
     <div className={`flex items-center gap-2.5 rounded-[10px] border p-2 ${alarm ? 'border-bad-edge bg-bad-soft' : 'border-rule'}`}>
-      <b className={`t-mono grid h-8 min-w-9 place-items-center rounded-[7px] px-1.5 text-[13px] font-semibold text-on-status ${n > 0 ? fill : 'bg-track text-muted!'}`}>
+      <b className={`t-mono grid h-8 min-w-9 place-items-center rounded-[7px] px-1.5 text-[13px] font-semibold ${n > 0 ? `${fill} text-on-status` : 'bg-track text-muted'}`}>
         {n}
       </b>
       <div className="min-w-0">

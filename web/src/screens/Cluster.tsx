@@ -208,7 +208,7 @@ function NodeRow({ cluster, n }: { cluster: string; n: ClusterNode }) {
   const facts = [n.roles.length ? n.roles.join(',') : '', `${cores(n.cpu.allocatable)} cpu`, bytes(n.memory.allocatable), `${n.pods} pods`, n.info].filter(Boolean)
   return (
     <Link to={refPath(cluster, { group: '', version: 'v1', resource: 'nodes', name: n.name })} className="press flex items-center gap-3 px-3.5 py-3">
-      <span className={`size-2 shrink-0 rounded-full ${DOT[n.status.state]}`} aria-label={n.status.label} />
+      <span className={`size-2 shrink-0 rounded-full ${DOT[n.status.state]}`} role="img" aria-label={n.status.label} />
       <div className="min-w-0 flex-1">
         <div className="t-name truncate text-[15px]">{n.name}</div>
         <div className="t-mono truncate text-[10.5px] text-muted">

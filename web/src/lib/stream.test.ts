@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { QueryClient } from '@tanstack/react-query'
 import { keys } from './queries'
-import { affectedBy, liveLabel } from './stream'
+import { affectedBy, liveLabel, startStream } from './stream'
 
 const pods = { cluster: 'homelab', group: '', version: 'v1', resource: 'pods', namespace: 'media' }
 const deploys = { cluster: 'homelab', group: 'apps', version: 'v1', resource: 'deployments', namespace: 'media' }
@@ -12,8 +13,7 @@ describe('affectedBy', () => {
     expect(affectedBy(keys.overview('homelab'), pods)).toBe(true)
     expect(affectedBy(keys.kinds('homelab'), pods)).toBe(true)
     expect(affectedBy(keys.overview('edge-pi'), pods)).toBe(false)
-    expect(affectedBy(keys.clusters(), pods)).toBe(false)
-  })
+      })
   it('matches a list by group and resource, the core group whichever way it is written', () => {
     expect(affectedBy(keys.list('homelab', '', 'v1', 'pods', ''), pods)).toBe(true)
     expect(affectedBy(keys.list('homelab', 'core', 'v1', 'pods', ''), pods)).toBe(true)
@@ -32,8 +32,35 @@ describe('affectedBy', () => {
     expect(affectedBy(keys.detail('homelab', '', 'v1', 'nodes', '_', 'homelab-01'), nodes)).toBe(true)
     expect(affectedBy(keys.detail('homelab', '', 'v1', 'nodes', '_', 'homelab-01'), pods)).toBe(false)
   })
-  it('leaves the aggregated screens to the clusters event', () => {
-    expect(affectedBy(keys.attention(), pods)).toBe(false)
+  it('refreshes events lists on a change to events, for that cluster or all clusters', () => {
+    const ev = { cluster: 'homelab', group: '', version: 'v1', resource: 'events', namespace: 'media' }
+    const ev2 = { ...ev, group: 'events.k8s.io' }
+    expect(affectedBy(keys.events(), ev)).toBe(true)
+    expect(affectedBy(keys.events('homelab', 'all'), ev2)).toBe(true)
+    expect(affectedBy(keys.events('edge-pi'), ev)).toBe(false)
+    expect(affectedBy(keys.events(), pods)).toBe(false)
+  })
+  it('refreshes attention and the clusters list on a change to a triage kind', () => {
+    for (const [group, resource] of [
+      ['', 'pods'],
+      ['', 'nodes'],
+      ['apps', 'deployments'],
+      ['apps', 'statefulsets'],
+      ['apps', 'daemonsets'],
+      ['batch', 'jobs'],
+      ['batch', 'cronjobs'],
+    ]) {
+      const ch = { cluster: 'edge-pi', group, version: 'v1', resource, namespace: 'x' }
+      expect(affectedBy(keys.attention(), ch), resource).toBe(true)
+      expect(affectedBy(keys.clusters(), ch), resource).toBe(true)
+    }
+    const cm = { cluster: 'homelab', group: '', version: 'v1', resource: 'configmaps', namespace: 'media' }
+    expect(affectedBy(keys.attention(), cm)).toBe(false)
+    expect(affectedBy(keys.clusters(), cm)).toBe(false)
+    // A same-named resource in another group is not the triage kind.
+    expect(affectedBy(keys.attention(), { ...cm, group: 'example.com', resource: 'pods' })).toBe(false)
+  })
+  it('never touches search', () => {
     expect(affectedBy(keys.search('photo'), pods)).toBe(false)
   })
 })
@@ -47,5 +74,104 @@ describe('liveLabel', () => {
     expect(liveLabel('offline', now.getTime() - 180_000, now)).toBe('offline · 3m ago')
     expect(liveLabel('connecting', now.getTime() - 5_000, now)).toBe('connecting · 5s ago')
     expect(liveLabel('offline', 0, now)).toBe('offline')
+  })
+})
+
+/** Just enough of the browser for startStream: EventSource, document, window, navigator. */
+class FakeES {
+  static all: FakeES[] = []
+  static readonly CLOSED = 2
+  readyState = 0
+  closed = false
+  onopen: (() => void) | null = null
+  onerror: (() => void) | null = null
+  listeners = new Map<string, (e: { data: string }) => void>()
+  constructor(readonly url: string) {
+    FakeES.all.push(this)
+  }
+  addEventListener(type: string, fn: (e: { data: string }) => void) {
+    this.listeners.set(type, fn)
+  }
+  close() {
+    this.closed = true
+    this.readyState = 2
+  }
+  open() {
+    this.readyState = 1
+    this.onopen?.()
+  }
+}
+
+describe('startStream', () => {
+  const docListeners = new Map<string, () => void>()
+  const winListeners = new Map<string, () => void>()
+  const doc = {
+    hidden: false,
+    addEventListener: (t: string, fn: () => void) => docListeners.set(t, fn),
+    removeEventListener: (t: string) => docListeners.delete(t),
+  }
+  const nav = { onLine: true }
+  let invalidate: ReturnType<typeof vi.fn>
+  let stop: () => void
+  /** Calls of invalidateQueries() with no filter: "everything is stale". */
+  const invalidateAlls = () => invalidate.mock.calls.filter((c) => c.length === 0 || c[0] === undefined).length
+
+  beforeEach(() => {
+    FakeES.all = []
+    doc.hidden = false
+    nav.onLine = true
+    vi.stubGlobal('EventSource', FakeES)
+    vi.stubGlobal('document', doc)
+    vi.stubGlobal('navigator', nav)
+    vi.stubGlobal('window', {
+      addEventListener: (t: string, fn: () => void) => winListeners.set(t, fn),
+      removeEventListener: (t: string) => winListeners.delete(t),
+    })
+    invalidate = vi.fn(() => Promise.resolve())
+    stop = startStream({ invalidateQueries: invalidate } as unknown as QueryClient)
+  })
+  afterEach(() => {
+    stop()
+    vi.unstubAllGlobals()
+  })
+
+  it('does not invalidate on the first open', () => {
+    FakeES.all[0].open()
+    expect(invalidate).not.toHaveBeenCalled()
+  })
+
+  it('invalidates everything exactly once on return from hidden, after the stream is open', () => {
+    FakeES.all[0].open()
+    doc.hidden = true
+    docListeners.get('visibilitychange')!()
+    expect(FakeES.all[0].closed).toBe(true)
+    doc.hidden = false
+    docListeners.get('visibilitychange')!()
+    expect(FakeES.all).toHaveLength(2)
+    expect(invalidateAlls()).toBe(0) // not before the stream is back
+    FakeES.all[1].open()
+    expect(invalidateAlls()).toBe(1)
+  })
+
+  it('invalidates everything exactly once on return from offline, after the stream is open', () => {
+    FakeES.all[0].open()
+    nav.onLine = false
+    winListeners.get('offline')!()
+    expect(FakeES.all[0].closed).toBe(true)
+    nav.onLine = true
+    winListeners.get('online')!()
+    expect(invalidateAlls()).toBe(0)
+    FakeES.all[1].open()
+    expect(invalidateAlls()).toBe(1)
+  })
+
+  it('turns a changed event on a triage kind into a predicate invalidation', () => {
+    FakeES.all[0].open()
+    FakeES.all[0].listeners.get('changed')!({ data: JSON.stringify(pods) })
+    expect(invalidate).toHaveBeenCalledTimes(1)
+    const { predicate } = invalidate.mock.calls[0][0] as { predicate: (q: { queryKey: readonly unknown[] }) => boolean }
+    expect(predicate({ queryKey: keys.attention() })).toBe(true)
+    expect(predicate({ queryKey: keys.list('homelab', '', 'v1', 'pods', '') })).toBe(true)
+    expect(predicate({ queryKey: keys.search('x') })).toBe(false)
   })
 })
