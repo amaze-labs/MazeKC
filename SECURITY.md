@@ -51,6 +51,8 @@ These are documented choices:
   five seconds). At most eight logins wait for their turn; when that queue is
   full a further login gets `429` immediately. So while someone is actively
   guessing the password, the owner may also get `429` and has to retry later.
+  A login that gives up while it waits (queued or paced) counts as a failed
+  attempt, so holding a place in the queue is never free.
   A correct password is never *refused* by the pacing, only delayed or
   turned away at the queue, and the limiter is what bounds the guess rate at
   roughly one a few seconds however many addresses the attacker has. To expose

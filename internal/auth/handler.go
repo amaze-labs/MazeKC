@@ -126,14 +126,14 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			h.waiting.Add(-1)
 		case <-r.Context().Done():
 			h.waiting.Add(-1)
-			h.limiter.Release(key, now)
+			h.abandoned()
 			return
 		}
 	}
 	defer func() { <-h.verifySem }()
 	h.sleep(r.Context(), h.pacer.Delay(h.now()))
 	if r.Context().Err() != nil {
-		h.limiter.Release(key, now)
+		h.abandoned()
 		return
 	}
 	if !h.verify(h.passwordHash, body.Password) {
@@ -145,6 +145,14 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	tok, exp := h.sessions.Issue(h.now())
 	h.sessions.SetCookie(w, tok, exp)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// abandoned handles a client that went away while queued or paced: it
+// counts as a failed attempt (the per-key reservation is kept and the pacer
+// records a failure), so holding a place in the queue and leaving is never
+// free. Otherwise one address could keep refilling the queue at no cost.
+func (h *Handler) abandoned() {
+	h.pacer.Fail(h.now())
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) {

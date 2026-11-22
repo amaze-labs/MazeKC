@@ -351,3 +351,59 @@ func TestStateChangingPostsAreSameOrigin(t *testing.T) {
 		}
 	}
 }
+
+// X2: a client that gives up while queued for the verification slot (or
+// while paced) has spent an attempt: its reservation is kept and the pacer
+// records a failure.
+func TestAbandonedLoginCountsAsFailure(t *testing.T) {
+	h := NewHandler("unused", testSessions(t))
+	h.sleep = func(context.Context, time.Duration) {}
+	h.verify = func(string, string) bool { return false }
+	mux := http.NewServeMux()
+	h.Mount(mux)
+	h.verifySem <- struct{}{} // the slot is taken: every login queues
+	t0 := h.now()
+	for i := 0; i < 5; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"x"}`)).WithContext(ctx)
+		req.RemoteAddr = "10.0.3.1:1"
+		done := make(chan struct{})
+		go func() { mux.ServeHTTP(httptest.NewRecorder(), req); close(done) }()
+		for h.waiting.Load() != 1 {
+			time.Sleep(time.Millisecond)
+		}
+		cancel()
+		<-done
+	}
+	<-h.verifySem
+	if d := h.pacer.Delay(t0); d < 5*100*time.Millisecond {
+		t.Errorf("pacer delay after five abandoned logins = %s, want at least 500ms", d)
+	}
+	req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"x"}`))
+	req.RemoteAddr = "10.0.3.1:1"
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("after five abandoned logins: %d, want 429", rec.Code)
+	}
+
+	// Abandoned during the pacing delay: the same.
+	h2 := NewHandler("unused", testSessions(t))
+	h2.verify = func(string, string) bool { t.Error("verified after the client left"); return false }
+	ctx, cancel := context.WithCancel(context.Background())
+	h2.sleep = func(context.Context, time.Duration) { cancel() }
+	mux2 := http.NewServeMux()
+	h2.Mount(mux2)
+	req = httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"x"}`)).WithContext(ctx)
+	req.RemoteAddr = "10.0.4.1:1"
+	mux2.ServeHTTP(httptest.NewRecorder(), req)
+	if h2.pacer.Delay(h2.now()) == 0 {
+		t.Error("pacer recorded no failure for a login abandoned while paced")
+	}
+	if !h2.limiter.Reserve("10.0.4.1", h2.now()) {
+		t.Fatal("limiter full after one attempt")
+	}
+	if n := len(h2.limiter.hits["10.0.4.1"]); n != 2 {
+		t.Errorf("reservations for the address = %d, want 2 (the abandoned one kept)", n)
+	}
+}
