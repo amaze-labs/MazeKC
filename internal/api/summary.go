@@ -102,7 +102,8 @@ func Summarize(c *cluster.Cluster, now time.Time) Summary {
 	s.Pods = countPods(pods, now)
 	s.Usage = clusterUsage(nodes, pods, c.NodeUsage())
 
-	items := issues(c, now)
+	// One per cause: a failed Job and its pods are one issue.
+	items := causes(issues(c, now))
 	s.Issues = len(items)
 	if len(items) > 0 {
 		s.TopIssue = &Issue{Ref: items[0].Ref, Status: items[0].Status}

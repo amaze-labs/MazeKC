@@ -3,6 +3,7 @@
 package api
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -64,6 +65,77 @@ func feedSync() []runtime.Object {
 			ContainerStatuses: []corev1.ContainerStatus{{Name: "indexer", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}}},
 	}
 	return []runtime.Object{cron, job, jobPod, deploy, rsPod, sts, stsPod, pendingPod()}
+}
+
+type jsonAttention struct {
+	Items []struct {
+		Cluster string     `json:"cluster"`
+		Ref     jsonRef    `json:"ref"`
+		Status  jsonStatus `json:"status"`
+		Pods    int        `json:"pods"`
+		Jobs    int        `json:"jobs"`
+	} `json:"items"`
+}
+
+// M3 (with M1 and M2): one row per cause. The failed Job and its pod fold
+// into the CronJob, the crash-looping pod into its Deployment, the stuck pod
+// into its StatefulSet; the cluster's issue count counts causes.
+func TestAttentionOneRowPerCause(t *testing.T) {
+	a, _ := fixture{kube: feedSync()}.start(t)
+	var body jsonAttention
+	rec := get(t, a, "/api/attention", 200, &body)
+	got := map[string]string{}
+	for _, it := range body.Items {
+		got[it.Ref.Kind+"/"+it.Ref.Name] = it.Status.State + " " + it.Status.Label
+		switch it.Ref.Kind + "/" + it.Ref.Name {
+		case "CronJob/feed-sync":
+			if it.Jobs != 1 || it.Pods != 1 {
+				t.Errorf("feed-sync folded %d jobs, %d pods; want 1, 1", it.Jobs, it.Pods)
+			}
+		case "Deployment/trainer", "StatefulSet/indexer":
+			if it.Pods != 1 || it.Jobs != 0 {
+				t.Errorf("%s folded %d pods, %d jobs; want 1, 0", it.Ref.Name, it.Pods, it.Jobs)
+			}
+		}
+	}
+	want := map[string]string{
+		"CronJob/feed-sync":   "bad Last run failed",
+		"Deployment/trainer":  "bad Unavailable",
+		"StatefulSet/indexer": "bad Unavailable",
+		"Pod/indexer-0":       "warn Pending", // photo-ml/indexer-0, owned by nobody
+	}
+	if len(got) != len(want) {
+		t.Fatalf("attention = %v\nwant %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+	if strings.Contains(rec.Body.String(), `"pods":0`) || strings.Contains(rec.Body.String(), `"jobs":0`) {
+		t.Errorf("zero counts sent: %s", rec.Body.String())
+	}
+
+	var clusters struct {
+		Clusters []jsonSummary `json:"clusters"`
+	}
+	get(t, a, "/api/clusters", 200, &clusters)
+	if n := clusters.Clusters[0].Issues; n != 4 {
+		t.Fatalf("issues = %d, want 4 causes", n)
+	}
+	// Per-kind counts still count every object.
+	var kinds struct {
+		Kinds []struct {
+			Resource string `json:"resource"`
+			Issues   *int   `json:"issues"`
+		} `json:"kinds"`
+	}
+	get(t, a, "/api/clusters/homelab/kinds", 200, &kinds)
+	for _, k := range kinds.Kinds {
+		if k.Resource == "pods" && (k.Issues == nil || *k.Issues != 4) {
+			t.Fatalf("pods issues = %v, want 4", k.Issues)
+		}
+	}
 }
 
 // M1 and M2 reach the lists and details too.
