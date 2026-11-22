@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, Eye, EyeOff, KeyRound, Lock, TriangleAlert, WifiOff, X } from 'lucide-react'
 import type { Container, Detail } from '../lib/api'
 import { ApiError, groupOf, revealSecret } from '../lib/api'
@@ -8,7 +9,8 @@ import { ago } from '../lib/format'
 import { kindPlural } from '../lib/kinds'
 import { useBack } from '../lib/nav'
 import { listPath } from '../lib/paths'
-import { useDetail } from '../lib/queries'
+import { keys, useDetail } from '../lib/queries'
+import { watchDetailEvents } from '../lib/stream'
 import { Badge } from '../components/Badge'
 import { Card, SectionHead } from '../components/Card'
 import { Chip } from '../components/Chip'
@@ -80,6 +82,19 @@ export function ResourceDetail({ close, ...p }: DetailParams & { close?: string 
       // Keep the link's state: it says where back goes.
       { replace: true, state: location.state },
     )
+
+  // Changes to events refresh this detail only while its Events tab is open
+  // (see lib/stream.ts); opening the tab refreshes it once.
+  const qc = useQueryClient()
+  const showsEvents = tab === 'events'
+  useEffect(() => {
+    if (!showsEvents) return
+    const key = keys.detail(p.cluster, p.group, p.version, p.resource, p.ns, p.name)
+    const off = watchDetailEvents(key)
+    const st = qc.getQueryState(key)
+    if (st?.status === 'success' && st.fetchStatus === 'idle') void qc.invalidateQueries({ queryKey: key, exact: true })
+    return off
+  }, [showsEvents, qc, p.cluster, p.group, p.version, p.resource, p.ns, p.name])
 
   const kindName = d?.ref.kind ? kindPlural(d.ref.kind) : p.resource
   const back = useBack({ to: listPath(p.cluster, p.group, p.version, p.resource), label: kindName })
