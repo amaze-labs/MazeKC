@@ -89,17 +89,27 @@ ServiceAccount, the ClusterRole and its binding, a ConfigMap holding
 `config.yaml`, a Deployment (non-root, read-only root filesystem, all
 capabilities dropped, probes on `/healthz`) and a Service.
 
+First get the password's hash. With `-t` the container has a terminal, so
+`hash` asks for the password without echoing it:
+
+```bash
+docker run --rm -it ghcr.io/amaze-labs/kubemaze:latest hash
+```
+
+Then create the Secret, pasting the hash between single quotes (its `$`
+signs must not be expanded by the shell), and apply the manifests:
+
 ```bash
 kubectl apply -f deploy/k8s/namespace.yaml
 kubectl -n kubemaze create secret generic kubemaze \
-  --from-literal=KUBEMAZE_PASSWORD_HASH="$(docker run --rm -i ghcr.io/amaze-labs/kubemaze:latest hash)" \
+  --from-literal=KUBEMAZE_PASSWORD_HASH='$2a$12$...paste the hash here...' \
   --from-literal=KUBEMAZE_SESSION_KEY="$(openssl rand -base64 32)"
 kubectl apply -f deploy/k8s/
 ```
 
-`hash` reads the password from standard input when it is not a terminal; type
-it and press Enter. (`deploy/k8s/secret.yaml.example` is the same Secret as a
-template, if you prefer to keep it in a file.) Then reach it with
+(`deploy/k8s/secret.yaml.example` is the same Secret as a template, if you
+prefer to keep it in a file.) The server refuses to start if the value is not
+a well-formed bcrypt hash. Then reach it with
 `kubectl -n kubemaze port-forward svc/kubemaze 8080:80` and open
 <http://localhost:8080> — add `KUBEMAZE_SECURE_COOKIE: "false"` to the Secret
 for that, or put an Ingress with TLS in front of the Service and leave it off.
