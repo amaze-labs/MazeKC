@@ -11,12 +11,14 @@ export type GridGroup = 'node' | 'namespace' | 'cluster'
 
 const listeners = new Set<() => void>()
 const memory = new Map<string, string>()
+/** Keys whose last write storage refused: memory holds the choice for them. */
+const unsaved = new Set<string>()
 
 function choice<T extends string>(key: string, allowed: readonly T[], fallback: T) {
   const get = (): T => {
     let v: string | null | undefined
     try {
-      v = localStorage.getItem(key)
+      v = unsaved.has(key) ? memory.get(key) : localStorage.getItem(key)
     } catch {
       v = memory.get(key)
     }
@@ -26,8 +28,9 @@ function choice<T extends string>(key: string, allowed: readonly T[], fallback: 
     memory.set(key, v)
     try {
       localStorage.setItem(key, v)
+      unsaved.delete(key)
     } catch {
-      /* kept in memory for this session */
+      unsaved.add(key) // kept in memory for this session
     }
     for (const l of listeners) l()
   }
