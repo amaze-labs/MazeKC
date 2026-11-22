@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -38,6 +39,7 @@ type Claims struct {
 	IssuedAt time.Time // this token's issue time (renewal moves it)
 	AuthTime time.Time // the original login; renewal keeps it
 	ID       string    // random, shared by a login and its renewals; what logout revokes
+	Expires  time.Time // this token's idle expiry (never past AuthTime+MaxLifetime)
 }
 
 // Sessions issues and verifies signed session tokens.
@@ -104,7 +106,7 @@ func (s *Sessions) Verify(token string, now time.Time) (Claims, bool) {
 	if err1 != nil || err2 != nil || err3 != nil || now.Unix() >= exp {
 		return Claims{}, false
 	}
-	c := Claims{IssuedAt: time.Unix(iat, 0), AuthTime: time.Unix(auth, 0), ID: parts[3]}
+	c := Claims{IssuedAt: time.Unix(iat, 0), AuthTime: time.Unix(auth, 0), ID: parts[3], Expires: time.Unix(exp, 0)}
 	if !hmac.Equal([]byte(parts[4]), []byte(s.pwFP)) || !now.Before(c.AuthTime.Add(MaxLifetime)) {
 		return Claims{}, false
 	}
@@ -176,7 +178,9 @@ func (s *Sessions) ClearCookie(w http.ResponseWriter) {
 }
 
 // Require rejects unauthenticated requests and slides the session forward when
-// the presented token is older than RenewAfter.
+// the presented token is older than RenewAfter. The request's context carries
+// the session (FromContext), so that a response outliving the request's start,
+// such as an event stream, can end when the session does.
 func (s *Sessions) Require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(CookieName)
@@ -194,9 +198,36 @@ func (s *Sessions) Require(next http.Handler) http.Handler {
 		if now.Sub(claims.IssuedAt) > RenewAfter {
 			tok, exp := s.renew(claims, now)
 			s.SetCookie(w, tok, exp)
+			claims.Expires = exp
 		}
-		next.ServeHTTP(w, r)
+		sess := &Session{s: s, claims: claims}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, sess)))
 	})
+}
+
+// Session is the session that authenticated a request, as Require saw it.
+type Session struct {
+	s      *Sessions
+	claims Claims // Expires is that of the cookie the response carries
+}
+
+type sessionKey struct{}
+
+// FromContext returns the session Require put in a request's context, and
+// false for a request that did not pass through Require.
+func FromContext(ctx context.Context) (*Session, bool) {
+	sess, ok := ctx.Value(sessionKey{}).(*Session)
+	return sess, ok && sess != nil
+}
+
+// Valid reports whether the session still holds at now: not past its idle
+// expiry or its absolute lifetime, and not revoked since (logout). A response
+// that outlives its request's start, such as an event stream, asks this
+// periodically and ends once it turns false; the client then reconnects with
+// whatever cookie it has, and gets a 401 if none is valid.
+func (x *Session) Valid(now time.Time) bool {
+	c := x.claims
+	return now.Before(c.Expires) && now.Before(c.AuthTime.Add(MaxLifetime)) && !x.s.isRevoked(c.ID, now)
 }
 
 // unauthenticated rejects a request for want of a valid MazeKC session.

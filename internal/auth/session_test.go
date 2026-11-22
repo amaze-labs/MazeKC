@@ -182,3 +182,78 @@ func TestRevokedTokenRejected(t *testing.T) {
 		t.Error("revoking one session killed another")
 	}
 }
+
+// captureSession serves one request with tok through Require and returns the
+// session the handler found in its context.
+func captureSession(t *testing.T, s *Sessions, tok string) *Session {
+	t.Helper()
+	var got *Session
+	h := s.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess, ok := FromContext(r.Context())
+		if !ok {
+			t.Fatal("no session in the request context")
+		}
+		got = sess
+	}))
+	req := httptest.NewRequest("GET", "/api/stream", nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: tok})
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if got == nil {
+		t.Fatal("handler did not run")
+	}
+	return got
+}
+
+func TestSessionInContextEndsWithTheSession(t *testing.T) {
+	s := testSessions(t)
+	now := time.Now()
+	tok, exp := s.Issue(now)
+	sess := captureSession(t, s, tok)
+	if !sess.Valid(now) {
+		t.Fatal("a fresh session is not valid")
+	}
+	if sess.Valid(exp) || !sess.Valid(exp.Add(-time.Second)) {
+		t.Error("idle expiry not honoured")
+	}
+
+	// Logout revokes by session ID: a request already open sees it.
+	claims, _ := s.Verify(tok, now)
+	s.Revoke(claims, now)
+	if sess.Valid(now) {
+		t.Error("a revoked session is still valid for an open request")
+	}
+
+	if _, ok := FromContext(httptest.NewRequest("GET", "/", nil).Context()); ok {
+		t.Error("a request that did not pass Require carries a session")
+	}
+}
+
+func TestSessionInContextHonoursRenewalAndCap(t *testing.T) {
+	s := testSessions(t)
+	// Logged in long ago, last reissued more than RenewAfter ago: Require
+	// renews it, the open request follows the renewed expiry, and the
+	// absolute lifetime still bounds it.
+	now := time.Now().Truncate(time.Second) // tokens carry whole seconds
+	login := now.Add(-MaxLifetime + 2*time.Hour)
+	tok, _ := s.Issue(login)
+	claims, _ := s.Verify(tok, login)
+	old, oldExp := s.renew(claims, now.Add(-RenewAfter-time.Hour))
+	sess := captureSession(t, s, old)
+	limit := login.Add(MaxLifetime)
+	if !oldExp.Equal(limit) {
+		t.Fatalf("setup: expiry %v, want the cap %v", oldExp, limit)
+	}
+	if !sess.Valid(limit.Add(-time.Minute)) || sess.Valid(limit) {
+		t.Error("the absolute lifetime does not bound an open request")
+	}
+
+	// A young login reissued over a day ago: the renewal moves the expiry.
+	login = now.Add(-3 * 24 * time.Hour)
+	tok, _ = s.Issue(login)
+	claims, _ = s.Verify(tok, login)
+	old, oldExp = s.renew(claims, now.Add(-RenewAfter-time.Hour))
+	sess = captureSession(t, s, old)
+	if !sess.Valid(oldExp.Add(time.Hour)) {
+		t.Error("an open request ignores the renewal Require made")
+	}
+}
