@@ -40,7 +40,7 @@ export function ResourceList() {
     <div className="px-4 pb-6">
       <TopBar back={{ to: clusterPath(cluster), label: cluster }} right={<NamespacePicker cluster={cluster} />} />
       <h1 className="t-title mt-2">{title}</h1>
-      <ListSummary cluster={cluster} list={list.data} updatedAt={list.dataUpdatedAt} />
+      <ListSummary cluster={cluster} list={list.data} updatedAt={list.dataUpdatedAt} failed={list.isError} />
       {node && (
         <div className="mt-3 flex">
           <button
@@ -62,7 +62,7 @@ export function ResourceList() {
 }
 
 /** "homelab · 17 · 6 need a look · live 3s ago" under a list's title. */
-export function ListSummary({ cluster, list, updatedAt }: { cluster: string; list?: List; updatedAt: number }) {
+export function ListSummary({ cluster, list, updatedAt, failed }: { cluster: string; list?: List; updatedAt: number; failed: boolean }) {
   const live = useLive()
   if (!list) return <p className="t-sub mt-1">{cluster}</p>
   // A capped list still holds every bad and warn item: these counts are whole.
@@ -74,7 +74,7 @@ export function ListSummary({ cluster, list, updatedAt }: { cluster: string; lis
       {bad > 0 && <span className="text-bad"> · {bad} failing</span>}
       {warn > 0 && <span className="text-warn"> · {warn} pending</span>}
       {' · '}
-      {list.live ? liveLabel(live, updatedAt) : 'not live'}
+      {liveLabel(live, { dataUpdatedAt: updatedAt, isError: failed, live: list.live })}
     </p>
   )
 }

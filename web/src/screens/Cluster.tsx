@@ -43,7 +43,7 @@ export function Cluster() {
           </Empty>
         </Card>
       )}
-      {q.data && <Body o={q.data} kinds={kinds.data} liveText={liveLabel(live, q.dataUpdatedAt)} />}
+      {q.data && <Body o={q.data} kinds={kinds.data} liveText={liveLabel(live, q)} />}
     </div>
   )
 }

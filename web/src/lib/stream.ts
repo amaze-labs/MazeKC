@@ -3,7 +3,9 @@
  * The live stream: /api/stream says what changed, never how; this turns each
  * event into TanStack Query invalidations, and only active queries refetch.
  *
- * - `clusters` → the clusters list, attention, every overview, events.
+ * - `clusters` → the clusters list, attention, the pod grid, every
+ *   overview, events, kinds, list and detail (a cluster that went away or
+ *   came back changes them all).
  * - `changed {cluster, group, version, resource, namespace}` → that
  *   cluster's overview and kinds, the lists of that kind, the details in
  *   that namespace (their related objects live there); the events lists for
@@ -112,17 +114,29 @@ const snapshot = (): LiveState => (network.down() || !navigator.onLine ? 'offlin
 /** "live" only while the stream is open and the network answers. */
 export const useLive = (): LiveState => useSyncExternalStore(subscribe, snapshot)
 
-/**
- * The word at the end of a summary line: only an open stream may say
- * "live"; otherwise how old the data on screen is.
- */
-export function liveLabel(live: LiveState, updatedAt: number, now: Date = new Date()): string {
-  if (live === 'live') return 'live'
-  const when = updatedAt ? ` · ${ago(new Date(updatedAt).toISOString(), now)}` : ''
-  return `${live}${when}`
+/** What a screen loaded: a TanStack query result fits as it is. */
+export interface Loaded {
+  dataUpdatedAt: number
+  /** The last fetch failed: what is on screen is older than the stream says. */
+  isError: boolean
+  /** false when the server says its own data is not backed by a live watch (a list's `live`). */
+  live?: boolean
 }
 
-const CLUSTER_WIDE: QueryKey[] = [['clusters'], ['attention'], ['podgrid'], ['overview'], ['events']]
+/**
+ * The word at the end of a summary line: "live" only while the stream is
+ * open, the screen's last fetch worked and the server's data is live;
+ * otherwise what the data is and how old.
+ */
+export function liveLabel(live: LiveState, loaded: Loaded, now: Date = new Date()): string {
+  const word = live !== 'live' ? live : loaded.live === false ? 'not live' : loaded.isError ? 'not current' : 'live'
+  if (word === 'live') return word
+  const when = loaded.dataUpdatedAt ? ` · ${ago(new Date(loaded.dataUpdatedAt).toISOString(), now)}` : ''
+  return `${word}${when}`
+}
+
+/** What every `clusters` event makes stale (only the active queries refetch). */
+const CLUSTER_WIDE: QueryKey[] = [['clusters'], ['attention'], ['podgrid'], ['overview'], ['events'], ['list'], ['detail'], ['kinds']]
 
 /**
  * Starts following /api/stream for as long as the session lasts. Returns the

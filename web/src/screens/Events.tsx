@@ -40,7 +40,7 @@ export function Events() {
       <TopBar />
       <h1 className="t-title mt-2">Events</h1>
       <p className="t-sub mt-1">
-        {q.data ? `${events.length}${events.length >= 300 ? '+' : ''} ${type === 'Warning' ? 'warnings' : 'events'}` : '…'} · {cluster || 'all clusters'} · {liveLabel(live, q.dataUpdatedAt)}
+        {q.data ? `${events.length}${events.length >= 300 ? '+' : ''} ${type === 'Warning' ? 'warnings' : 'events'}` : '…'} · {cluster || 'all clusters'} · {liveLabel(live, q)}
       </p>
       <div className="mt-4">
         <Segmented

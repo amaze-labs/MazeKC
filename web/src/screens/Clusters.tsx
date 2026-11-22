@@ -48,7 +48,7 @@ export function Clusters() {
               `${clusters.length} ${clusters.length === 1 ? 'cluster' : 'clusters'}`,
               `${nodes} ${nodes === 1 ? 'node' : 'nodes'}`,
               `${pods} pods`,
-              liveLabel(live, q.dataUpdatedAt),
+              liveLabel(live, q),
             ])
           : live === 'offline'
             ? 'offline · nothing loaded yet'
