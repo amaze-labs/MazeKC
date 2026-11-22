@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -48,11 +50,42 @@ func NewHandler(passwordHash string, sessions *Sessions) *Handler {
 // Require wraps next so that only requests with a valid session reach it.
 func (h *Handler) Require(next http.Handler) http.Handler { return h.sessions.Require(next) }
 
-// Mount registers the auth routes.
+// Mount registers the auth routes. The two state-changing ones accept only
+// same-origin requests.
 func (h *Handler) Mount(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/login", h.login)
-	mux.HandleFunc("POST /api/logout", h.logout)
+	mux.Handle("POST /api/login", sameOrigin(http.HandlerFunc(h.login)))
+	mux.Handle("POST /api/logout", sameOrigin(http.HandlerFunc(h.logout)))
 	mux.Handle("GET /api/session", h.sessions.Require(http.HandlerFunc(h.me)))
+}
+
+// sameOrigin refuses a request a browser sent on behalf of another site: a
+// Sec-Fetch-Site other than same-origin, or, from a browser too old to send
+// it, an Origin whose host is not the request's. A request with neither
+// header is not a browser's cross-site request (curl, scripts) and passes;
+// the session cookie is SameSite=Strict for the rest of the API.
+func sameOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isSameOrigin(r) {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isSameOrigin(r *http.Request) bool {
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+		return site == "same-origin"
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false // includes "null" (sandboxed frames, some redirects)
+	}
+	return strings.EqualFold(u.Host, r.Host)
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {

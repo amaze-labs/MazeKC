@@ -312,3 +312,42 @@ func TestQueueIsBounded(t *testing.T) {
 		}
 	}
 }
+
+// M7: login and logout refuse what a browser sends on behalf of another site.
+func TestStateChangingPostsAreSameOrigin(t *testing.T) {
+	mux, _ := testHandler(t)
+	send := func(path string, hdr map[string]string) int {
+		req := httptest.NewRequest("POST", path, strings.NewReader(`{"password":"hunter2"}`))
+		req.Host = "kubemaze.example.com"
+		req.RemoteAddr = "1.2.3.4:5555"
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, path := range []string{"/api/login", "/api/logout"} {
+		for _, c := range []struct {
+			hdr  map[string]string
+			want int
+		}{
+			{map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusNoContent},
+			{map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+			{map[string]string{"Sec-Fetch-Site": "same-site"}, http.StatusForbidden},
+			{map[string]string{"Sec-Fetch-Site": "none"}, http.StatusForbidden},
+			// Sec-Fetch-Site decides when present, whatever Origin says.
+			{map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://kubemaze.example.com"}, http.StatusForbidden},
+			// Older browsers: Origin against Host.
+			{map[string]string{"Origin": "https://kubemaze.example.com"}, http.StatusNoContent},
+			{map[string]string{"Origin": "https://evil.example.net"}, http.StatusForbidden},
+			{map[string]string{"Origin": "null"}, http.StatusForbidden},
+			// Not a browser: neither header.
+			{nil, http.StatusNoContent},
+		} {
+			if got := send(path, c.hdr); got != c.want {
+				t.Errorf("POST %s %v = %d, want %d", path, c.hdr, got, c.want)
+			}
+		}
+	}
+}
