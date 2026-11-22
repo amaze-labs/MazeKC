@@ -121,6 +121,12 @@ export interface Loaded {
   isError: boolean
   /** false when the server says its own data is not backed by a live watch (a list's `live`). */
   live?: boolean
+  /**
+   * When the data is older than its fetch (the server answered from its
+   * cache for a cluster it cannot reach): when the data was last current,
+   * i.e. the cluster's lastSeen. The age shown is then this one.
+   */
+  asOf?: string
 }
 
 /**
@@ -131,8 +137,8 @@ export interface Loaded {
 export function liveLabel(live: LiveState, loaded: Loaded, now: Date = new Date()): string {
   const word = live !== 'live' ? live : loaded.live === false ? 'not live' : loaded.isError ? 'not current' : 'live'
   if (word === 'live') return word
-  const when = loaded.dataUpdatedAt ? ` · ${ago(new Date(loaded.dataUpdatedAt).toISOString(), now)}` : ''
-  return `${word}${when}`
+  const at = loaded.asOf ?? (loaded.dataUpdatedAt ? new Date(loaded.dataUpdatedAt).toISOString() : '')
+  return at ? `${word} · ${ago(at, now)}` : word
 }
 
 /** What every `clusters` event makes stale (only the active queries refetch). */

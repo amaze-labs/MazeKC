@@ -121,6 +121,10 @@ describe('liveLabel', () => {
   it('says how old a list the server does not keep live is', () => {
     expect(liveLabel('live', { ...ok(60_000), live: false }, now)).toBe('not live · 1m ago')
     expect(liveLabel('live', { dataUpdatedAt: 0, isError: false, live: false }, now)).toBe('not live')
+    // A cached answer for an unreachable cluster is as old as the cluster's
+    // lastSeen, not as old as the fetch that brought it.
+    const seen = new Date(now.getTime() - 240_000).toISOString()
+    expect(liveLabel('live', { ...ok(1_000), live: false, asOf: seen }, now)).toBe('not live · 4m ago')
     // A closed stream is the bigger reason.
     expect(liveLabel('offline', { ...ok(60_000), live: false }, now)).toBe('offline · 1m ago')
   })
