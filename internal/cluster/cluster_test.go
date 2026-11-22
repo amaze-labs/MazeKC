@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -359,7 +360,10 @@ func TestMetricsAbsent(t *testing.T) {
 	c := newClusterForTest("homelab", kubefake.NewClientset(), dynamicfake.NewSimpleDynamicClient(runtime.NewScheme()),
 		fakeDiscovery(&metav1.APIResourceList{GroupVersion: "v1", APIResources: lw("pods")}))
 	called := false
-	c.fetchRaw = func(context.Context, string) ([]byte, error) { called = true; return nil, errors.New("unexpected") }
+	c.fetchRaw = func(context.Context, string, url.Values) ([]byte, error) {
+		called = true
+		return nil, errors.New("unexpected")
+	}
 	c.pollMetrics(context.Background())
 	if c.NodeUsage() != nil {
 		t.Fatal("NodeUsage() != nil without metrics.k8s.io")
@@ -378,12 +382,15 @@ func TestMetricsPresent(t *testing.T) {
 		fakeDiscovery(&metav1.APIResourceList{GroupVersion: "metrics.k8s.io/v1beta1", APIResources: lw("nodes", "pods")}))
 	sub, unsubscribe := c.bus.Subscribe()
 	defer unsubscribe()
-	c.fetchRaw = func(_ context.Context, path string) ([]byte, error) {
-		switch path {
-		case "/apis/metrics.k8s.io/v1beta1/nodes":
+	c.fetchRaw = func(_ context.Context, path string, q url.Values) ([]byte, error) {
+		switch {
+		case path == "/apis/metrics.k8s.io/v1beta1/nodes" && len(q) == 0:
 			return []byte(`{"items":[{"metadata":{"name":"edge-1"},"usage":{"cpu":"250m","memory":"512Mi"}}]}`), nil
-		case "/apis/metrics.k8s.io/v1beta1/namespaces/edge/pods/gateway-0":
-			return []byte(`{"containers":[{"name":"proxy","usage":{"cpu":"1500000n","memory":"64Mi"}}]}`), nil
+		// Pod usage is a list restricted to the name, never a GET of one object.
+		case path == "/apis/metrics.k8s.io/v1beta1/namespaces/edge/pods" && q.Get("fieldSelector") == "metadata.name=gateway-0":
+			return []byte(`{"items":[{"metadata":{"name":"gateway-0"},"containers":[{"name":"proxy","usage":{"cpu":"1500000n","memory":"64Mi"}}]}]}`), nil
+		case path == "/apis/metrics.k8s.io/v1beta1/namespaces/edge/pods":
+			return []byte(`{"items":[]}`), nil
 		}
 		return nil, apierrors.NewNotFound(schema.GroupResource{Resource: "pods"}, path)
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
@@ -105,6 +107,7 @@ func TestListRejectsUnlistableKinds(t *testing.T) {
 		}},
 		&metav1.APIResourceList{GroupVersion: "example.com/v1", APIResources: []metav1.APIResource{
 			{Name: "widgets", Namespaced: true, Kind: "Widget", Verbs: metav1.Verbs{"list", "watch"}},
+			{Name: "gizmos", Namespaced: true, Kind: "Gizmo", Verbs: metav1.Verbs{"get"}},
 		}},
 	)
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
@@ -128,8 +131,10 @@ func TestListRejectsUnlistableKinds(t *testing.T) {
 	if _, err := c.GetObject(ctx, schema.GroupVersionResource{Group: "authentication.k8s.io", Version: "v1", Resource: "tokenreviews"}, "", "x"); !errors.Is(err, ErrUnknownKind) {
 		t.Errorf("GetObject tokenreviews err = %v, want ErrUnknownKind", err)
 	}
-	if _, err := c.GetObject(ctx, widgetsGVR, "edge", "w1"); !errors.Is(err, ErrUnknownKind) {
-		t.Errorf("GetObject widgets (no get verb) err = %v, want ErrUnknownKind", err)
+	// GetObject reads with a list restricted to the name: a kind without
+	// the list verb cannot be read, whatever else it allows.
+	if _, err := c.GetObject(ctx, schema.GroupVersionResource{Group: "example.com", Version: "v1", Resource: "gizmos"}, "edge", "g1"); !errors.Is(err, ErrUnknownKind) {
+		t.Errorf("GetObject gizmos (get only, no list) err = %v, want ErrUnknownKind", err)
 	}
 	if n := calls.Load(); n != 0 {
 		t.Fatalf("%d API calls for unlistable kinds", n)
@@ -232,7 +237,7 @@ func TestGetObjectDropsForbiddenInformer(t *testing.T) {
 	l := c.ondemand.get(widgetsGVR)
 	l.forbidden.Store(true)
 	if _, err := c.GetObject(ctx, widgetsGVR, "edge", "w1"); err != nil {
-		t.Fatalf("direct GET after dropping = %v", err)
+		t.Fatalf("list by name after dropping = %v", err)
 	}
 	if c.ondemand.get(widgetsGVR) != nil {
 		t.Fatal("forbidden informer renewed")
@@ -314,5 +319,85 @@ func TestListBeforeStartStartsNoInformer(t *testing.T) {
 	}
 	if c.ondemand.get(widgetsGVR) != nil {
 		t.Fatal("informer started before Start")
+	}
+}
+
+// refuseGet makes every get fail as the reader role would: 403.
+func refuseGet(f interface {
+	PrependReactor(verb, resource string, reaction k8stesting.ReactionFunc)
+}) {
+	f.PrependReactor("get", "*", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: a.GetResource().Resource}, "", errors.New("get is not granted"))
+	})
+}
+
+// I1: the reader role grants list and watch, not get. GetObject reads an
+// uncached object with a list restricted to its name, and starts the kind's
+// informer so the next read is served from memory.
+func TestGetObjectNeedsOnlyList(t *testing.T) {
+	c, dyn, _ := startWidgetCluster(t, widget("edge", "w1"), widget("edge", "w2"), widget("lab", "w1"))
+	refuseGet(dyn)
+	var selectors []string
+	var mu sync.Mutex
+	dyn.PrependReactor("list", "widgets", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		mu.Lock()
+		selectors = append(selectors, a.(k8stesting.ListAction).GetListRestrictions().Fields.String())
+		mu.Unlock()
+		return false, nil, nil
+	})
+	ctx := context.Background()
+	obj, err := c.GetObject(ctx, widgetsGVR, "edge", "w1")
+	if err != nil {
+		t.Fatalf("GetObject without get = %v", err)
+	}
+	if u := obj.(*unstructured.Unstructured); u.GetNamespace() != "edge" || u.GetName() != "w1" {
+		t.Fatalf("GetObject = %s/%s, want edge/w1", u.GetNamespace(), u.GetName())
+	}
+	if _, err := c.GetObject(ctx, widgetsGVR, "edge", "nope"); !apierrors.IsNotFound(err) {
+		t.Fatalf("GetObject of a missing object = %v, want NotFound", err)
+	}
+	mu.Lock()
+	found := slices.Contains(selectors, "metadata.name=w1")
+	mu.Unlock()
+	if !found {
+		t.Fatalf("no list with fieldSelector metadata.name=w1 (saw %q)", selectors)
+	}
+	if c.ondemand.get(widgetsGVR) == nil {
+		t.Fatal("GetObject started no informer")
+	}
+	eventually(t, 3*time.Second, "informer sync", func() bool { return c.ondemand.get(widgetsGVR).inf.HasSynced() })
+	if _, err := c.GetObject(ctx, widgetsGVR, "lab", "w1"); err != nil {
+		t.Fatalf("GetObject from the informer = %v", err)
+	}
+	for _, a := range dyn.Actions() {
+		if a.GetVerb() == "get" {
+			t.Fatalf("a get was sent: %v", a)
+		}
+	}
+}
+
+// I1: before the triage set syncs, a triage object is read with a list
+// restricted to its name, not a get.
+func TestTriageGetBeforeSyncNeedsOnlyList(t *testing.T) {
+	pod := &unstructured.Unstructured{}
+	pod.SetAPIVersion("v1")
+	pod.SetKind("Pod")
+	pod.SetNamespace("edge")
+	pod.SetName("gateway-0")
+	other := pod.DeepCopy()
+	other.SetName("gateway-1")
+	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), pod, other)
+	refuseGet(dyn)
+	c := newClusterForTest("homelab", kubefake.NewClientset(), dyn, fakeDiscovery())
+	obj, err := c.GetObject(context.Background(), podsGVR, "edge", "gateway-0")
+	if err != nil {
+		t.Fatalf("GetObject before sync = %v", err)
+	}
+	p, ok := obj.(*corev1.Pod)
+	if !ok || p.Name != "gateway-0" || p.Kind != "Pod" {
+		t.Fatalf("GetObject = %#v, want the typed pod gateway-0", obj)
+	}
+	if _, err := c.GetObject(context.Background(), podsGVR, "edge", "gone"); !apierrors.IsNotFound(err) {
+		t.Fatalf("missing pod = %v, want NotFound", err)
 	}
 }

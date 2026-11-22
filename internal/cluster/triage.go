@@ -8,7 +8,6 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/informers"
@@ -250,13 +249,11 @@ func (t *Triage) get(ctx context.Context, gvr schema.GroupVersionResource, names
 	if inf.HasSynced() {
 		return nil, apierrors.NewNotFound(gvr.GroupResource(), name)
 	}
-	// Not synced yet: ask the API server directly.
+	// Not synced yet: ask the API server, with a list restricted to the name.
 	if t.c.knownUnreachable() {
 		return nil, ErrUnreachable
 	}
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
-	u, err := t.c.dyn.Resource(gvr).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+	u, err := t.c.listByName(ctx, gvr, namespace, name)
 	if err != nil {
 		return nil, t.c.requestError(gvr, err, false)
 	}

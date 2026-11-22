@@ -5,8 +5,11 @@
 // set (always cached) and dynamic informers for every other kind (started on
 // demand, stopped after LeaseIdle without requests), plus the change bus.
 //
-// Everything here is read-only by construction: the only calls made are get,
-// list, watch and the pods/log subresource.
+// Everything here is read-only by construction: the only calls made are list,
+// watch and the pods/log subresource (plus the discovery and /version
+// endpoints). A single object is read with a list restricted to its name, so
+// the credentials never need the get verb, which in a wildcard role would
+// also reach subresources such as nodes/proxy.
 package cluster
 
 import (
@@ -35,7 +38,7 @@ import (
 )
 
 var (
-	// ErrForbidden is returned when the credentials may not list or get a kind.
+	// ErrForbidden is returned when the credentials may not list a kind.
 	ErrForbidden = errors.New("forbidden")
 	// ErrUnknownKind is returned by Resolve for a resource discovery does not know.
 	ErrUnknownKind = errors.New("unknown kind")
@@ -59,8 +62,9 @@ type Cluster struct {
 	dyn          dynamic.Interface
 	disc         discovery.DiscoveryInterface
 	versionProbe discovery.ServerVersionInterface
-	// fetchRaw GETs an absolute API path (used for metrics.k8s.io).
-	fetchRaw func(ctx context.Context, path string) ([]byte, error)
+	// fetchRaw reads an absolute API path with query parameters (used for
+	// metrics.k8s.io, always on a collection: the RBAC verb is list).
+	fetchRaw func(ctx context.Context, path string, query url.Values) ([]byte, error)
 
 	triage   *Triage
 	ondemand *onDemand
@@ -87,7 +91,7 @@ type clusterDeps struct {
 	dyn                  dynamic.Interface
 	disc                 discovery.DiscoveryInterface
 	versionProbe         discovery.ServerVersionInterface
-	fetchRaw             func(ctx context.Context, path string) ([]byte, error)
+	fetchRaw             func(ctx context.Context, path string, query url.Values) ([]byte, error)
 	bus                  *Bus
 	log                  *slog.Logger
 }
@@ -118,9 +122,11 @@ func newCluster(d clusterDeps) *Cluster {
 func newClusterForTest(name string, kube kubernetes.Interface, dyn dynamic.Interface, disc discovery.DiscoveryInterface) *Cluster {
 	return newCluster(clusterDeps{
 		name: name, color: "#8b93a7", kube: kube, dyn: dyn, disc: disc, versionProbe: disc,
-		fetchRaw: func(context.Context, string) ([]byte, error) { return nil, errors.New("no metrics in tests") },
-		bus:      NewBus(),
-		log:      slog.New(slog.DiscardHandler),
+		fetchRaw: func(context.Context, string, url.Values) ([]byte, error) {
+			return nil, errors.New("no metrics in tests")
+		},
+		bus: NewBus(),
+		log: slog.New(slog.DiscardHandler),
 	})
 }
 
@@ -178,14 +184,15 @@ func (c *Cluster) List(ctx context.Context, gvr schema.GroupVersionResource, nam
 	return c.ondemand.list(ctx, gvr, namespace)
 }
 
-// GetObject returns one object, from the cache when it holds the kind (which
-// renews an on-demand lease) or with a direct GET. A missing object is a
-// Kubernetes NotFound error. The returned object is a copy.
+// GetObject returns one object, from the cache when it holds the kind, else
+// with a list restricted to its name (fieldSelector metadata.name). An
+// on-demand kind's informer is started or renewed, as by List. A missing
+// object is a Kubernetes NotFound error. The returned object is a copy.
 func (c *Cluster) GetObject(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (runtime.Object, error) {
 	if c.IsTriage(gvr) {
 		return c.triage.get(ctx, gvr, namespace, name)
 	}
-	if err := c.checkVerbs(ctx, gvr, "get"); err != nil {
+	if err := c.checkVerbs(ctx, gvr, "list"); err != nil {
 		return nil, err
 	}
 	return c.ondemand.getObject(ctx, gvr, namespace, name)
