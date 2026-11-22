@@ -26,6 +26,10 @@ describe('affectedBy', () => {
     expect(affectedBy(keys.list('homelab', '', 'v1', 'pods', 'search'), pods)).toBe(false)
     expect(affectedBy(keys.list('homelab', '', 'v1', 'nodes', ''), nodes)).toBe(true)
   })
+  it('refreshes a server-filtered list like the list it filters', () => {
+    expect(affectedBy(keys.list('homelab', '', 'v1', 'pods', '', 'photo'), pods)).toBe(true)
+    expect(affectedBy(keys.list('homelab', '', 'v1', 'pods', 'search', 'photo'), pods)).toBe(false)
+  })
   it('refreshes a detail on any change in its namespace (its related objects and events live there)', () => {
     expect(affectedBy(keys.detail('homelab', 'apps', 'v1', 'deployments', 'media', 'photo-ml'), pods)).toBe(true)
     expect(affectedBy(keys.detail('homelab', 'apps', 'v1', 'deployments', 'search', 'x'), pods)).toBe(false)

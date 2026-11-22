@@ -5,7 +5,7 @@
  * age to the right, the namespace and the other cells under the name, the
  * one-line why (the hint) last, and the worst objects first.
  */
-import type { Column, Item } from './api'
+import type { Column, Item, ResourceList } from './api'
 import { DASH } from './format'
 import { stateRank } from './sort'
 
@@ -58,4 +58,13 @@ export function matchesFilter(item: Item, q: string): boolean {
   const needle = q.trim().toLowerCase()
   if (!needle) return true
   return [item.name, item.namespace, item.hint, ...Object.values(item.cells)].some((v) => !!v && v.toLowerCase().includes(needle))
+}
+
+/**
+ * The line under a capped list: how much of it is shown, and the way to the
+ * rest (a namespace, or the filter, which the server then applies too).
+ */
+export function truncatedNote(list: Pick<ResourceList, 'items' | 'total'>, filtering: boolean): string {
+  const shown = `showing ${list.items.length} of ${list.total}`
+  return filtering ? `${shown} matches — refine the filter` : `${shown} — pick a namespace or filter`
 }

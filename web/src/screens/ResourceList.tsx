@@ -12,7 +12,7 @@ import { useNamespace } from '../lib/namespace'
 import { backState } from '../lib/nav'
 import { clusterPath, refPath } from '../lib/paths'
 import { keys, useKinds, useList } from '../lib/queries'
-import { matchesFilter, rowFacts, sortItems, type SortBy } from '../lib/rows'
+import { matchesFilter, rowFacts, sortItems, truncatedNote, type SortBy } from '../lib/rows'
 import { useSelectedPath } from '../lib/selected'
 import { liveLabel, useLive } from '../lib/stream'
 import { STRIPE, TEXT } from '../lib/tone'
@@ -49,11 +49,12 @@ export function ResourceList() {
 export function ListSummary({ cluster, list, updatedAt }: { cluster: string; list?: List; updatedAt: number }) {
   const live = useLive()
   if (!list) return <p className="t-sub mt-1">{cluster}</p>
+  // A capped list still holds every bad and warn item: these counts are whole.
   const bad = list.items.filter((i) => i.status.state === 'bad').length
   const warn = list.items.filter((i) => i.status.state === 'warn').length
   return (
     <p className="t-sub mt-1">
-      {cluster} · {list.items.length}
+      {cluster} · {list.total}
       {bad > 0 && <span className="text-bad"> · {bad} failing</span>}
       {warn > 0 && <span className="text-warn"> · {warn} pending</span>}
       {' · '}
@@ -91,8 +92,14 @@ export function ListBody({
 }) {
   const [ns, setNs] = useNamespace(cluster)
   const scopedNs = namespaced === false ? '' : ns
-  const q = useList(cluster, group, version, resource, scopedNs)
+  const base = useList(cluster, group, version, resource, scopedNs)
   const [filter, setFilter] = useState('')
+  // A list too long to send whole is filtered on the server too, so the
+  // filter finds what the cap left out; a short one only here.
+  const serverQ = useDebounced(filter.trim(), 300)
+  const serverFilter = !!base.data?.truncated && serverQ !== ''
+  const filtered = useList(cluster, group, version, resource, scopedNs, serverQ, serverFilter)
+  const q = serverFilter && filtered.data ? filtered : base
   const [sort, setSort] = useState<SortBy>('issues')
   const box = useRef<HTMLDivElement>(null)
   const width = useWidth(box)
@@ -194,12 +201,23 @@ export function ListBody({
           </select>
         </label>
       </div>
+      {q.data?.truncated && <p className="t-mono mt-2 px-1 text-[10.5px] text-muted">{truncatedNote(q.data, serverFilter)}</p>}
       {q.data && !q.data.live && !q.data.forbidden && (
         <p className="t-mono mt-2 px-1 text-[10.5px] text-warn">not live · the server is still loading this kind, or lost its watch</p>
       )}
       <Card className="mt-3">{body}</Card>
     </div>
   )
+}
+
+/** value, once it has stopped changing for ms. */
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value)
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms)
+    return () => clearTimeout(t)
+  }, [value, ms])
+  return v
 }
 
 interface RowsProps {

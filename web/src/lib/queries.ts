@@ -24,8 +24,8 @@ export const keys = {
   clusters: () => ['clusters'] as const,
   overview: (c: string) => ['overview', c] as const,
   kinds: (c: string) => ['kinds', c] as const,
-  /** ns "" = all namespaces. */
-  list: (c: string, group: string, v: string, r: string, ns: string) => ['list', c, g(group), v, r, ns] as const,
+  /** ns "" = all namespaces; q "" = no server-side filter. */
+  list: (c: string, group: string, v: string, r: string, ns: string, q = '') => ['list', c, g(group), v, r, ns, q] as const,
   /** ns "_" (or "") = cluster scope. */
   detail: (c: string, group: string, v: string, r: string, ns: string, name: string) =>
     ['detail', c, g(group), v, r, ns || '_', name] as const,
@@ -56,11 +56,11 @@ export const useOverview = (c: string) =>
 
 export const useKinds = (c: string) => useQuery({ queryKey: keys.kinds(c), queryFn: ({ signal }) => getKinds(c, signal), enabled: !!c })
 
-export const useList = (c: string, group: string, v: string, r: string, ns = '') =>
+export const useList = (c: string, group: string, v: string, r: string, ns = '', q = '', enabled = true) =>
   useQuery({
-    queryKey: keys.list(c, group, v, r, ns),
-    queryFn: ({ signal }) => listResources(c, group, v, r, ns, signal),
-    enabled: !!c && !!r,
+    queryKey: keys.list(c, group, v, r, ns, q),
+    queryFn: ({ signal }) => listResources(c, group, v, r, ns, signal, q),
+    enabled: enabled && !!c && !!r,
   })
 
 export const useDetail = (c: string, group: string, v: string, r: string, ns: string, name: string) =>
