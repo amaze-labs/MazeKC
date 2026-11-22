@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Whether one object's detail on screen can be read as current. TanStack
+ * keeps the last data when a refetch fails, so without this a deleted pod
+ * would go on saying "Running". Pure.
+ */
+import { ApiError, type ClusterSummary } from './api'
+import { ago } from './format'
+
+/**
+ * - `gone`: the server says the object is not there (404): the detail is
+ *   replaced by the not-found state, whatever was loaded before.
+ * - `unreachable`: its cluster does not answer; the detail is the last
+ *   known state and a strip above it says how old.
+ * - `stale`: the last refetch failed for another reason; same strip, with
+ *   when the data on screen was loaded.
+ */
+export type DetailNotice = { kind: 'gone' } | { kind: 'unreachable' | 'stale'; text: string } | null
+
+export function detailNotice(
+  o: {
+    /** The query's error: null after a successful fetch. */
+    error: unknown
+    hasData: boolean
+    dataUpdatedAt: number
+    /** The object's cluster from the clusters list, when it is known. */
+    cluster?: Pick<ClusterSummary, 'reachable' | 'lastSeen'>
+  },
+  now: Date = new Date(),
+): DetailNotice {
+  if (o.error instanceof ApiError && o.error.status === 404) return { kind: 'gone' }
+  if (!o.hasData) return null
+  if (o.cluster && !o.cluster.reachable) {
+    const when = o.cluster.lastSeen ? `, ${ago(o.cluster.lastSeen, now)}` : ''
+    return { kind: 'unreachable', text: `Cluster unreachable · last known state${when}` }
+  }
+  if (o.error) {
+    const when = o.dataUpdatedAt ? ` · last loaded ${ago(new Date(o.dataUpdatedAt).toISOString(), now)}` : ''
+    return { kind: 'stale', text: `Not current${when}` }
+  }
+  return null
+}
