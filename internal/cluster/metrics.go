@@ -70,7 +70,7 @@ func (c *Cluster) metricsLoop(ctx context.Context) {
 // summary change when it differs from the last poll.
 func (c *Cluster) pollMetrics(ctx context.Context) {
 	var usage map[string]Usage
-	if c.hasGroup(metricsGroup) {
+	if c.hasGroup(ctx, metricsGroup) {
 		var err error
 		if usage, err = c.fetchNodeUsage(ctx); err != nil {
 			c.log.Debug("metrics poll failed", "err", shortError(err))
@@ -119,7 +119,7 @@ func (c *Cluster) PodUsage(ctx context.Context, namespace, name string) ([]Conta
 	if len(validation.IsDNS1123Label(namespace)) > 0 || len(validation.IsDNS1123Subdomain(name)) > 0 {
 		return nil, errors.New("invalid pod reference")
 	}
-	if !c.hasGroup(metricsGroup) {
+	if !c.hasGroup(ctx, metricsGroup) {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)

@@ -75,8 +75,8 @@ type Cluster struct {
 	nodeUsage map[string]Usage
 
 	forbiddenMu sync.Mutex
-	forbidden   map[schema.GroupVersionResource]bool // on-demand kinds
-	warned      map[schema.GroupVersionResource]bool // forbidden already logged
+	forbidden   map[schema.GroupVersionResource]time.Time // on-demand kinds: when the last 403 came
+	warned      map[schema.GroupVersionResource]bool      // forbidden already logged
 
 	startOnce sync.Once
 }
@@ -105,7 +105,7 @@ func newCluster(d clusterDeps) *Cluster {
 		disc:         d.disc,
 		versionProbe: d.versionProbe,
 		fetchRaw:     d.fetchRaw,
-		forbidden:    map[schema.GroupVersionResource]bool{},
+		forbidden:    map[schema.GroupVersionResource]time.Time{},
 		warned:       map[schema.GroupVersionResource]bool{},
 	}
 	c.triage = newTriage(c)
@@ -129,6 +129,7 @@ func newClusterForTest(name string, kube kubernetes.Interface, dyn dynamic.Inter
 // blocks it. Everything stops when ctx is done.
 func (c *Cluster) Start(ctx context.Context) {
 	c.startOnce.Do(func() {
+		c.ondemand.start()
 		c.triage.factory.Start(ctx.Done())
 		go c.watchSync(ctx)
 		go c.healthLoop(ctx)
@@ -161,9 +162,17 @@ func (c *Cluster) IsTriage(gvr schema.GroupVersionResource) bool {
 // come from an on-demand informer (waiting up to 10 s for its first sync)
 // or, failing that, from a direct list, with live=false. The returned
 // objects are copies: the caller may modify them.
+//
+// A kind discovery does not list, or lists without the list and watch verbs,
+// is ErrUnknownKind; a kind refused with 403 is ErrForbidden (re-checked at
+// most every forbiddenRetry). Before Start, List never starts informers: it
+// answers with direct lists.
 func (c *Cluster) List(ctx context.Context, gvr schema.GroupVersionResource, namespace string) ([]runtime.Object, bool, error) {
 	if c.IsTriage(gvr) {
 		return c.triage.list(gvr, namespace)
+	}
+	if err := c.checkVerbs(ctx, gvr, "list", "watch"); err != nil {
+		return nil, false, err
 	}
 	return c.ondemand.list(ctx, gvr, namespace)
 }
@@ -174,6 +183,9 @@ func (c *Cluster) List(ctx context.Context, gvr schema.GroupVersionResource, nam
 func (c *Cluster) GetObject(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (runtime.Object, error) {
 	if c.IsTriage(gvr) {
 		return c.triage.get(ctx, gvr, namespace, name)
+	}
+	if err := c.checkVerbs(ctx, gvr, "get"); err != nil {
+		return nil, err
 	}
 	return c.ondemand.getObject(ctx, gvr, namespace, name)
 }
@@ -193,16 +205,23 @@ func (c *Cluster) Forbidden(gvr schema.GroupVersionResource) bool {
 	if c.IsTriage(gvr) {
 		return c.triage.isForbidden(gvr)
 	}
+	_, ok := c.forbiddenSince(gvr)
+	return ok
+}
+
+// forbiddenSince returns when an on-demand kind was last refused.
+func (c *Cluster) forbiddenSince(gvr schema.GroupVersionResource) (time.Time, bool) {
 	c.forbiddenMu.Lock()
 	defer c.forbiddenMu.Unlock()
-	return c.forbidden[gvr]
+	at, ok := c.forbidden[gvr]
+	return at, ok
 }
 
 // markForbidden records a 403 on gvr and logs it the first time.
 func (c *Cluster) markForbidden(gvr schema.GroupVersionResource, record bool) {
 	c.forbiddenMu.Lock()
 	if record {
-		c.forbidden[gvr] = true
+		c.forbidden[gvr] = c.clock.Now()
 	}
 	first := !c.warned[gvr]
 	c.warned[gvr] = true
@@ -215,6 +234,13 @@ func (c *Cluster) markForbidden(gvr schema.GroupVersionResource, record bool) {
 func (c *Cluster) clearForbidden(gvr schema.GroupVersionResource) {
 	c.forbiddenMu.Lock()
 	delete(c.forbidden, gvr)
+	delete(c.warned, gvr)
+	c.forbiddenMu.Unlock()
+}
+
+// clearWarned lets the next 403 on gvr be logged again (the kind recovered).
+func (c *Cluster) clearWarned(gvr schema.GroupVersionResource) {
+	c.forbiddenMu.Lock()
 	delete(c.warned, gvr)
 	c.forbiddenMu.Unlock()
 }

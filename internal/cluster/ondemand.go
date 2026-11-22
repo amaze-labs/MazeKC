@@ -27,13 +27,20 @@ var (
 	reapEvery = 30 * time.Second
 )
 
+// forbiddenRetry is how long a 403 on an on-demand kind is trusted before
+// List asks the API server again.
+const forbiddenRetry = time.Minute
+
 // onDemand holds the dynamic informers started for non-triage kinds, each
-// with a lease that every List/GetObject renews.
+// with a lease that every List/GetObject renews. Informers start only between
+// Cluster.Start and the end of its context: before, nothing would reap them;
+// after, nothing would stop them. Outside that window List lists directly.
 type onDemand struct {
-	c      *Cluster
-	mu     sync.Mutex
-	m      map[schema.GroupVersionResource]*leased
-	closed bool
+	c       *Cluster
+	mu      sync.Mutex
+	m       map[schema.GroupVersionResource]*leased
+	started bool
+	closed  bool
 }
 
 type leased struct {
@@ -43,9 +50,19 @@ type leased struct {
 	stopOnce  sync.Once
 	lastUsed  time.Time // guarded by onDemand.mu
 	forbidden atomic.Bool
+	gone      atomic.Bool // the resource answered 404/405: it no longer exists or cannot be listed
 }
 
 func (l *leased) halt() { l.stopOnce.Do(func() { close(l.stop) }) }
+
+// broken reports whether l will never sync and must be dropped.
+func (l *leased) broken() bool { return l.forbidden.Load() || l.gone.Load() }
+
+func (o *onDemand) start() {
+	o.mu.Lock()
+	o.started = true
+	o.mu.Unlock()
+}
 
 // get returns the informer for gvr without renewing its lease.
 func (o *onDemand) get(gvr schema.GroupVersionResource) *leased {
@@ -55,22 +72,31 @@ func (o *onDemand) get(gvr schema.GroupVersionResource) *leased {
 }
 
 // renew renews and returns the informer for gvr, or nil when there is none.
+// A broken informer is dropped instead, never renewed.
 func (o *onDemand) renew(gvr schema.GroupVersionResource) *leased {
 	o.mu.Lock()
-	defer o.mu.Unlock()
 	l := o.m[gvr]
-	if l != nil {
-		l.lastUsed = o.c.clock.Now()
+	if l == nil {
+		o.mu.Unlock()
+		return nil
 	}
+	if l.broken() {
+		delete(o.m, gvr)
+		o.mu.Unlock()
+		l.halt()
+		return nil
+	}
+	l.lastUsed = o.c.clock.Now()
+	o.mu.Unlock()
 	return l
 }
 
 // acquire renews the informer for gvr, starting it if needed. It returns nil
-// once the cluster has shut down.
+// before Start and after shutdown.
 func (o *onDemand) acquire(gvr schema.GroupVersionResource) *leased {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.closed {
+	if !o.started || o.closed {
 		return nil
 	}
 	if l := o.m[gvr]; l != nil {
@@ -85,9 +111,16 @@ func (o *onDemand) acquire(gvr schema.GroupVersionResource) *leased {
 	// These only fail once the informer has started; it has not.
 	_ = inf.SetTransform(dropManagedFields)
 	_ = inf.SetWatchErrorHandler(func(_ *cache.Reflector, err error) {
-		if apierrors.IsForbidden(err) {
+		switch {
+		case apierrors.IsForbidden(err):
 			l.forbidden.Store(true)
 			c.markForbidden(gvr, true)
+			return
+		case apierrors.IsNotFound(err) || apierrors.IsMethodNotSupported(err):
+			// Final: a deleted CRD or an unlistable resource never recovers
+			// by retrying. Discovery is out of date.
+			l.gone.Store(true)
+			c.kinds.expire()
 			return
 		}
 		c.watchError(gvr, err)
@@ -174,10 +207,13 @@ func fromIndexer(l *leased, namespace string) ([]runtime.Object, error) {
 
 func (o *onDemand) list(ctx context.Context, gvr schema.GroupVersionResource, namespace string) ([]runtime.Object, bool, error) {
 	c := o.c
+	if at, ok := c.forbiddenSince(gvr); ok && c.clock.Now().Sub(at) < forbiddenRetry {
+		return nil, false, c.forbiddenError(gvr, false)
+	}
 	if c.knownUnreachable() {
 		// Serve the last known state, never as live; don't start informers
 		// (or wait 10 s) for a cluster that does not answer.
-		if l := o.renew(gvr); l != nil && l.inf.HasSynced() && !l.forbidden.Load() {
+		if l := o.renew(gvr); l != nil && l.inf.HasSynced() {
 			objs, err := fromIndexer(l, namespace)
 			return objs, false, err
 		}
@@ -195,6 +231,10 @@ func (o *onDemand) list(ctx context.Context, gvr schema.GroupVersionResource, na
 		if l.forbidden.Load() {
 			o.drop(l)
 			return nil, false, c.forbiddenError(gvr, true)
+		}
+		if l.gone.Load() {
+			o.drop(l)
+			return nil, false, unknownKind(gvr)
 		}
 		if l.inf.HasSynced() {
 			c.clearForbidden(gvr)
@@ -216,6 +256,10 @@ func (o *onDemand) directList(ctx context.Context, gvr schema.GroupVersionResour
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	list, err := o.c.dyn.Resource(gvr).Namespace(namespace).List(ctx, metav1.ListOptions{})
+	if apierrors.IsNotFound(err) || apierrors.IsMethodNotSupported(err) {
+		o.c.kinds.expire()
+		return nil, false, unknownKind(gvr)
+	}
 	if err != nil {
 		return nil, false, o.c.requestError(gvr, err, true)
 	}
@@ -230,7 +274,7 @@ func (o *onDemand) directList(ctx context.Context, gvr schema.GroupVersionResour
 }
 
 func (o *onDemand) getObject(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (runtime.Object, error) {
-	if l := o.renew(gvr); l != nil && l.inf.HasSynced() && !l.forbidden.Load() {
+	if l := o.renew(gvr); l != nil && l.inf.HasSynced() {
 		key := name
 		if namespace != "" {
 			key = namespace + "/" + name

@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package cluster
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kubefake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
+	clocktesting "k8s.io/utils/clock/testing"
+)
+
+// I1: an existing snapshot is served at once while a slow refresh runs in
+// the background, and concurrent callers share one fetch.
+func TestDiscoveryStaleWhileRevalidate(t *testing.T) {
+	c, _ := newWidgetCluster(t)
+	clk := clocktesting.NewFakePassiveClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c.clock = clk
+	disc := c.disc.(interface {
+		PrependReactor(verb, resource string, reaction k8stesting.ReactionFunc)
+	})
+	ctx := context.Background()
+	if _, err := c.Kinds(ctx); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	var fetches atomic.Int32
+	disc.PrependReactor("get", "group", func(k8stesting.Action) (bool, runtime.Object, error) {
+		fetches.Add(1)
+		<-release
+		return false, nil, nil
+	})
+	clk.SetTime(clk.Now().Add(discoveryTTL + time.Second))
+	for i := 0; i < 3; i++ {
+		start := time.Now()
+		rctx, cancel := context.WithTimeout(ctx, time.Second) // a blocking refresh fails fast
+		k, err := c.Resolve(rctx, "example.com", "v1", "widgets")
+		cancel()
+		if err != nil || k.Resource != "widgets" {
+			t.Fatalf("Resolve = %+v, %v", k, err)
+		}
+		if d := time.Since(start); d > 100*time.Millisecond {
+			t.Fatalf("Resolve took %s with a stale snapshot and a slow discovery", d)
+		}
+	}
+	eventually(t, 2*time.Second, "background fetch started", func() bool { return fetches.Load() == 1 })
+	close(release)
+	eventually(t, 2*time.Second, "background fetch done", func() bool {
+		c.kinds.mu.Lock()
+		defer c.kinds.mu.Unlock()
+		return c.kinds.inflight == nil && c.kinds.fetched.Equal(clk.Now())
+	})
+	if n := fetches.Load(); n != 1 {
+		t.Fatalf("%d fetches, want 1 shared", n)
+	}
+}
+
+// I1: without a snapshot, a cluster known unreachable answers from the last
+// error without fetching.
+func TestDiscoveryUnreachableDoesNotFetch(t *testing.T) {
+	disc := fakeDiscovery(&metav1.APIResourceList{GroupVersion: "example.com/v1", APIResources: lw("widgets")})
+	c := newClusterForTest("homelab", kubefake.NewClientset(), dynamicfake.NewSimpleDynamicClient(runtime.NewScheme()), disc)
+	disc.PrependReactor("get", "version", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("dial tcp 10.42.0.1:6443: connect: connection refused")
+	})
+	var fetches atomic.Int32
+	disc.PrependReactor("get", "group", func(k8stesting.Action) (bool, runtime.Object, error) {
+		fetches.Add(1)
+		return false, nil, nil
+	})
+	c.probe()
+	if _, err := c.Kinds(context.Background()); err == nil {
+		t.Fatal("Kinds succeeded on an unreachable cluster without a snapshot")
+	}
+	if _, err := c.Resolve(context.Background(), "core", "v1", "pods"); err != nil {
+		t.Fatalf("triage kinds must still resolve: %v", err)
+	}
+	if n := fetches.Load(); n != 0 {
+		t.Fatalf("%d discovery fetches on a known-unreachable cluster", n)
+	}
+}
+
+// I2: kinds discovery does not know, or knows without the needed verbs, are
+// ErrUnknownKind before any request is made.
+func TestListRejectsUnlistableKinds(t *testing.T) {
+	disc := fakeDiscovery(
+		&metav1.APIResourceList{GroupVersion: "v1", APIResources: []metav1.APIResource{
+			{Name: "bindings", Namespaced: true, Kind: "Binding", Verbs: metav1.Verbs{"create"}},
+		}},
+		&metav1.APIResourceList{GroupVersion: "authentication.k8s.io/v1", APIResources: []metav1.APIResource{
+			{Name: "tokenreviews", Kind: "TokenReview", Verbs: metav1.Verbs{"create"}},
+		}},
+		&metav1.APIResourceList{GroupVersion: "example.com/v1", APIResources: []metav1.APIResource{
+			{Name: "widgets", Namespaced: true, Kind: "Widget", Verbs: metav1.Verbs{"list", "watch"}},
+		}},
+	)
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{widgetsGVR: "WidgetList"})
+	var calls atomic.Int32
+	dyn.PrependReactor("*", "*", func(k8stesting.Action) (bool, runtime.Object, error) {
+		calls.Add(1)
+		return false, nil, nil
+	})
+	c := newClusterForTest("homelab", kubefake.NewClientset(), dyn, disc)
+	ctx := context.Background()
+	for _, gvr := range []schema.GroupVersionResource{
+		{Version: "v1", Resource: "bindings"},
+		{Group: "authentication.k8s.io", Version: "v1", Resource: "tokenreviews"},
+		{Group: "example.com", Version: "v1", Resource: "gadgets"},
+	} {
+		if _, _, err := c.List(ctx, gvr, ""); !errors.Is(err, ErrUnknownKind) {
+			t.Errorf("List %s err = %v, want ErrUnknownKind", gvr, err)
+		}
+	}
+	if _, err := c.GetObject(ctx, schema.GroupVersionResource{Group: "authentication.k8s.io", Version: "v1", Resource: "tokenreviews"}, "", "x"); !errors.Is(err, ErrUnknownKind) {
+		t.Errorf("GetObject tokenreviews err = %v, want ErrUnknownKind", err)
+	}
+	if _, err := c.GetObject(ctx, widgetsGVR, "edge", "w1"); !errors.Is(err, ErrUnknownKind) {
+		t.Errorf("GetObject widgets (no get verb) err = %v, want ErrUnknownKind", err)
+	}
+	if n := calls.Load(); n != 0 {
+		t.Fatalf("%d API calls for unlistable kinds", n)
+	}
+}
+
+// I2: a 404/405 on an on-demand informer is final: List answers at once with
+// ErrUnknownKind, drops the informer and expires discovery.
+func TestOnDemandGoneIsFinal(t *testing.T) {
+	for name, err := range map[string]error{
+		"not found":            apierrors.NewNotFound(schema.GroupResource{Group: "example.com", Resource: "widgets"}, ""),
+		"method not supported": apierrors.NewMethodNotSupported(schema.GroupResource{Group: "example.com", Resource: "widgets"}, "list"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, dyn := newWidgetCluster(t, widget("edge", "w1"))
+			// Reactors go in before Start: the fake does not synchronise
+			// PrependReactor with the health probe's calls.
+			var fetches atomic.Int32
+			c.disc.(interface {
+				PrependReactor(verb, resource string, reaction k8stesting.ReactionFunc)
+			}).PrependReactor("get", "group", func(k8stesting.Action) (bool, runtime.Object, error) {
+				fetches.Add(1)
+				return false, nil, nil
+			})
+			c.clock = clocktesting.NewFakePassiveClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c.Start(ctx)
+			if _, err := c.Kinds(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			before := fetches.Load()
+			dyn.PrependReactor("list", "widgets", func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, err })
+			start := time.Now()
+			_, _, lerr := c.List(context.Background(), widgetsGVR, "")
+			if !errors.Is(lerr, ErrUnknownKind) {
+				t.Fatalf("List err = %v, want ErrUnknownKind", lerr)
+			}
+			if d := time.Since(start); d > 5*time.Second {
+				t.Fatalf("List waited %s for a gone kind", d)
+			}
+			if c.ondemand.get(widgetsGVR) != nil {
+				t.Fatal("gone informer left running")
+			}
+			// Discovery was expired: the next use refreshes it (the fake clock
+			// has not moved, so nothing else would).
+			eventually(t, 2*time.Second, "discovery refresh", func() bool {
+				_, _ = c.Kinds(context.Background())
+				return fetches.Load() > before
+			})
+		})
+	}
+}
+
+// I3: a forbidden on-demand kind is not asked again for forbiddenRetry.
+func TestForbiddenBackoff(t *testing.T) {
+	c, dyn, clk := startWidgetCluster(t, widget("edge", "w1"))
+	var lists atomic.Int32
+	dyn.PrependReactor("list", "widgets", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		lists.Add(1)
+		return forbidden("widgets")(a)
+	})
+	ctx := context.Background()
+	if _, _, err := c.List(ctx, widgetsGVR, ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("first List err = %v", err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	n := lists.Load()
+	if n == 0 {
+		t.Fatal("no LIST issued")
+	}
+	clk.SetTime(clk.Now().Add(forbiddenRetry - time.Second))
+	start := time.Now()
+	if _, _, err := c.List(ctx, widgetsGVR, ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("List within the backoff err = %v", err)
+	}
+	if time.Since(start) > 50*time.Millisecond || c.ondemand.get(widgetsGVR) != nil {
+		t.Fatal("List within the backoff started an informer")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := lists.Load(); got != n {
+		t.Fatalf("LIST re-issued within the backoff: %d -> %d", n, got)
+	}
+	clk.SetTime(clk.Now().Add(2 * time.Second))
+	if _, _, err := c.List(ctx, widgetsGVR, ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("List after the backoff err = %v", err)
+	}
+	if got := lists.Load(); got <= n {
+		t.Fatal("no re-check after forbiddenRetry")
+	}
+}
+
+// M1: GetObject drops a forbidden informer instead of renewing it.
+func TestGetObjectDropsForbiddenInformer(t *testing.T) {
+	c, _, _ := startWidgetCluster(t, widget("edge", "w1"))
+	ctx := context.Background()
+	if _, _, err := c.List(ctx, widgetsGVR, ""); err != nil {
+		t.Fatal(err)
+	}
+	l := c.ondemand.get(widgetsGVR)
+	l.forbidden.Store(true)
+	if _, err := c.GetObject(ctx, widgetsGVR, "edge", "w1"); err != nil {
+		t.Fatalf("direct GET after dropping = %v", err)
+	}
+	if c.ondemand.get(widgetsGVR) != nil {
+		t.Fatal("forbidden informer renewed")
+	}
+	eventually(t, 2*time.Second, "informer stop", l.inf.IsStopped)
+}
+
+type forbiddenLogCounter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (h *forbiddenLogCounter) Enabled(context.Context, slog.Level) bool { return true }
+func (h *forbiddenLogCounter) Handle(_ context.Context, r slog.Record) error {
+	if strings.Contains(r.Message, "no access") {
+		h.mu.Lock()
+		h.n++
+		h.mu.Unlock()
+	}
+	return nil
+}
+func (h *forbiddenLogCounter) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *forbiddenLogCounter) WithGroup(string) slog.Handler      { return h }
+func (h *forbiddenLogCounter) count() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.n
+}
+
+// M3: a triage kind that recovers and is refused again is logged again.
+func TestTriageForbiddenRelogsAfterRecovery(t *testing.T) {
+	c := newClusterForTest("homelab", kubefake.NewClientset(), dynamicfake.NewSimpleDynamicClient(runtime.NewScheme()), fakeDiscovery())
+	logs := &forbiddenLogCounter{}
+	c.log = slog.New(logs)
+	rv := "1"
+	c.triage.rv = func(schema.GroupVersionResource) string { return rv }
+	deny := apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "", errors.New("no access"))
+
+	c.triage.onWatchError(podsGVR, deny)
+	c.triage.onWatchError(podsGVR, deny)
+	if !c.Forbidden(podsGVR) || logs.count() != 1 {
+		t.Fatalf("forbidden %v, logged %d times; want true, 1", c.Forbidden(podsGVR), logs.count())
+	}
+	rv = "2" // a list succeeded
+	if c.Forbidden(podsGVR) {
+		t.Fatal("still forbidden after recovery")
+	}
+	c.triage.onWatchError(podsGVR, deny)
+	if logs.count() != 2 {
+		t.Fatalf("re-forbid after a queried recovery logged %d times, want 2", logs.count())
+	}
+	rv = "3" // recovered again, nobody asked
+	c.triage.onWatchError(podsGVR, deny)
+	if logs.count() != 3 {
+		t.Fatalf("re-forbid after an unqueried recovery logged %d times, want 3", logs.count())
+	}
+}
+
+// M4: a forbidden triage kind does not serve a stale cached object.
+func TestTriageGetChecksForbiddenFirst(t *testing.T) {
+	c := newClusterForTest("homelab", kubefake.NewClientset(), dynamicfake.NewSimpleDynamicClient(runtime.NewScheme()), fakeDiscovery())
+	c.triage.rv = func(schema.GroupVersionResource) string { return "7" }
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "edge", Name: "gateway-0"}}
+	if err := c.triage.informers[podsGVR].GetIndexer().Add(pod); err != nil {
+		t.Fatal(err)
+	}
+	c.triage.onWatchError(podsGVR, apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "", errors.New("no access")))
+	if _, err := c.GetObject(context.Background(), podsGVR, "edge", "gateway-0"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("GetObject err = %v, want ErrForbidden", err)
+	}
+}
+
+// M6: before Start, List lists directly and starts no informer.
+func TestListBeforeStartStartsNoInformer(t *testing.T) {
+	c, _ := newWidgetCluster(t, widget("edge", "w1"))
+	objs, live, err := c.List(context.Background(), widgetsGVR, "")
+	if err != nil || live || len(objs) != 1 {
+		t.Fatalf("List = %d objs, live %v, err %v", len(objs), live, err)
+	}
+	if c.ondemand.get(widgetsGVR) != nil {
+		t.Fatal("informer started before Start")
+	}
+}
