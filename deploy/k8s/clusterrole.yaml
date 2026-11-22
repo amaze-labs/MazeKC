@@ -1,0 +1,17 @@
+# Everything KubeMaze needs and nothing it can change: it reads every kind
+# (custom resources included) and the logs of pods. Secrets are readable by
+# this role (and `get` on subresources such as nodes/proxy, which KubeMaze never
+# calls); KubeMaze redacts Secret values before anything leaves the server.
+# To keep both out of reach of the token, replace the wildcard with an explicit
+# list of resources: see docs/kubernetes-access.md.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubemaze-reader
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
