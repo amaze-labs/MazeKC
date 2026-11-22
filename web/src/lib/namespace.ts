@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * The namespace picked for each cluster, remembered in localStorage under
- * `kubemaze.ns.<cluster>`. "" means all namespaces, the default.
+ * `mazekc.ns.<cluster>`. "" means all namespaces, the default.
  */
 import { useCallback, useSyncExternalStore } from 'react'
 
-const key = (cluster: string) => `kubemaze.ns.${cluster}`
+const key = (cluster: string) => `mazekc.ns.${cluster}`
 const listeners = new Set<() => void>()
 const memory = new Map<string, string>() // when storage is unavailable
 

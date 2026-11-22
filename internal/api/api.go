@@ -22,8 +22,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation"
 
-	"github.com/amaze-labs/KubeMaze/internal/cluster"
-	"github.com/amaze-labs/KubeMaze/internal/config"
+	"github.com/amaze-labs/MazeKC/internal/cluster"
+	"github.com/amaze-labs/MazeKC/internal/config"
 )
 
 const (

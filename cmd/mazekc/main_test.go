@@ -52,7 +52,7 @@ func TestReadPasswordFromReaderEmpty(t *testing.T) {
 }
 
 func TestConfigPathPrecedence(t *testing.T) {
-	t.Setenv("KUBEMAZE_CONFIG", "/from/env.yaml")
+	t.Setenv("MAZEKC_CONFIG", "/from/env.yaml")
 	if p, _ := configPath("check", nil); p != "/from/env.yaml" {
 		t.Errorf("env: %q", p)
 	}
@@ -72,12 +72,12 @@ func TestHashRefusesShortPassword(t *testing.T) {
 }
 
 func TestPasswordHashFromEnv(t *testing.T) {
-	t.Setenv("KUBEMAZE_PASSWORD_HASH", "")
+	t.Setenv("MAZEKC_PASSWORD_HASH", "")
 	if _, err := passwordHashFromEnv(); err == nil || !strings.Contains(err.Error(), "not set") {
 		t.Fatalf("unset: err = %v", err)
 	}
 	// An unquoted hash after Compose's interpolation: "$2a$12$abc…" → "a…".
-	t.Setenv("KUBEMAZE_PASSWORD_HASH", "a.ci.smoke.hash")
+	t.Setenv("MAZEKC_PASSWORD_HASH", "a.ci.smoke.hash")
 	if _, err := passwordHashFromEnv(); err == nil || !strings.Contains(err.Error(), "not a bcrypt hash") || !strings.Contains(err.Error(), "quote it") {
 		t.Fatalf("mangled: err = %v", err)
 	}
@@ -85,7 +85,7 @@ func TestPasswordHashFromEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("KUBEMAZE_PASSWORD_HASH", good)
+	t.Setenv("MAZEKC_PASSWORD_HASH", good)
 	if h, err := passwordHashFromEnv(); err != nil || h != good {
 		t.Fatalf("valid: %q, %v", h, err)
 	}

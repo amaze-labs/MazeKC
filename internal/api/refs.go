@@ -17,8 +17,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
-	"github.com/amaze-labs/KubeMaze/internal/cluster"
-	"github.com/amaze-labs/KubeMaze/internal/status"
+	"github.com/amaze-labs/MazeKC/internal/cluster"
+	"github.com/amaze-labs/MazeKC/internal/status"
 )
 
 // Ref is the API's ResourceRef. Group is the real API group ("" for core);

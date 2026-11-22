@@ -292,7 +292,7 @@ func (o *onDemand) directList(ctx context.Context, gvr schema.GroupVersionResour
 // (or starts) the kind's informer, so the next request for the kind (a
 // refetch, the owner walk of another pod) is served from memory; until the
 // informer has synced, the object is read with a list restricted to its
-// name. KubeMaze never needs the get verb.
+// name. MazeKC never needs the get verb.
 func (o *onDemand) getObject(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (runtime.Object, error) {
 	c := o.c
 	if c.knownUnreachable() {

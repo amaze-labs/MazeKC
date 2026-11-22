@@ -139,7 +139,7 @@ function ErrorState({ err, kind, name }: { err: Error; kind: string; name: strin
   if (status === 403)
     return (
       <Empty icon={<Lock size={22} />} title={`No access to ${kind}`}>
-        The cluster does not let KubeMaze read this object.
+        The cluster does not let MazeKC read this object.
       </Empty>
     )
   if (status === 404) return <Empty title={`No ${name} here`}>It may have been deleted. {err.message}</Empty>

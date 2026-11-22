@@ -6,7 +6,7 @@
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 @theme static {
-  /* THE MAZE FAMILY, KUBEMAZE'S SHARE OF IT.
+  /* THE MAZE FAMILY, MAZEKC'S SHARE OF IT.
 
      Every colour is a token with one name and two values: the light one
      here (the theme the family leads with), the dark twin below under
@@ -58,7 +58,7 @@
   --color-warn-fill: #b8700f;
   --color-done-fill: #5b636b;
 
-  /* KubeMaze's own colour: the logo and the current-tab marker, never a
+  /* MazeKC's own colour: the logo and the current-tab marker, never a
      status, so it never reads as one. */
   --color-brand: #7b61ff;
   --color-logo: #9b87ff;

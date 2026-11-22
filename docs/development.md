@@ -1,6 +1,6 @@
 # Development
 
-KubeMaze is a Go backend (`cmd/`, `internal/`) and a React + Vite PWA (`web/`).
+MazeKC is a Go backend (`cmd/`, `internal/`) and a React + Vite PWA (`web/`).
 The PWA build is embedded into the binary from `internal/web/dist`, so a
 release is one binary in one image.
 
@@ -17,18 +17,18 @@ Requirements: Go (the version in `go.mod`) and Node.js.
 
 ```bash
 # Backend — terminal 1
-export KUBEMAZE_CONFIG=$PWD/config.yaml
-export KUBEMAZE_PASSWORD_HASH="$(go run ./cmd/kubemaze hash)"
-export KUBEMAZE_SESSION_KEY="$(openssl rand -base64 32)"
-export KUBEMAZE_SECURE_COOKIE=false     # http://localhost
-go run ./cmd/kubemaze
+export MAZEKC_CONFIG=$PWD/config.yaml
+export MAZEKC_PASSWORD_HASH="$(go run ./cmd/mazekc hash)"
+export MAZEKC_SESSION_KEY="$(openssl rand -base64 32)"
+export MAZEKC_SECURE_COOKIE=false     # http://localhost
+go run ./cmd/mazekc
 
 # Frontend — terminal 2
 cd web && npm install && npm run dev    # Vite on 5173, proxying /api to :8080
 ```
 
 `npm run build` writes the PWA to `internal/web/dist`, which the next
-`go build` embeds. `go run ./cmd/kubemaze check` validates a config and exits.
+`go build` embeds. `go run ./cmd/mazekc check` validates a config and exits.
 
 ## Tests and checks
 
@@ -54,7 +54,7 @@ and a `dev/config.yaml` that also lists a third, unreachable cluster
 ```bash
 dev/k3s/up.sh
 dev/run.sh          # builds the PWA and the binary, serves on 127.0.0.1:8080
-                    # password: kubemaze-dev
+                    # password: mazekc-dev-pw
 ```
 
 Never point the harness, or a screenshot, at a real cluster.
@@ -77,7 +77,7 @@ object means retaking the screenshots that show it.
 ## Project layout
 
 ```
-cmd/kubemaze/      the binary: serve, hash, check, version
+cmd/mazekc/      the binary: serve, hash, check, version
 internal/auth/     password, signed sessions, login limiting
 internal/cluster/  per-cluster connection, informers, health, metrics, change bus
 internal/status/   object -> state, list columns, detail facts (pure functions)
@@ -104,8 +104,8 @@ first, the version is computed from the commits since the last tag, and the
 image is published to GHCR under that version and `latest`:
 
 ```
-ghcr.io/amaze-labs/kubemaze:X.Y.Z
-ghcr.io/amaze-labs/kubemaze:latest
+ghcr.io/amaze-labs/mazekc:X.Y.Z
+ghcr.io/amaze-labs/mazekc:latest
 ```
 
 for `linux/amd64` and `linux/arm64`, cross-compiled in one build. An image

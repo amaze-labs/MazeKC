@@ -43,7 +43,7 @@ export function Login() {
     <main className="pt-safe flex min-h-dvh flex-col items-center justify-center px-4 pb-16">
       <form onSubmit={submit} className="card w-full max-w-[360px] p-6">
         <Logo size={44} />
-        <h1 className="t-title mt-5">KubeMaze</h1>
+        <h1 className="t-title mt-5">MazeKC</h1>
         <p className="t-sub mt-1">Every cluster, read-only, on one screen.</p>
         <label className="mt-7 block">
           <span className="t-label">Password</span>

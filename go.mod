@@ -1,4 +1,4 @@
-module github.com/amaze-labs/KubeMaze
+module github.com/amaze-labs/MazeKC
 
 go 1.27.1
 

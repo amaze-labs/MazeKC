@@ -65,7 +65,7 @@ function Body({ o, kinds, liveText }: { o: Overview; kinds?: Kind[]; liveText: s
           <Empty icon={<WifiOff size={22} />} title="Not reachable">
             {c.lastSeen
               ? `Last seen ${ago(c.lastSeen)}. Nothing on this screen is shown as live until it answers again.`
-              : 'KubeMaze has not reached this cluster since it started.'}
+              : 'MazeKC has not reached this cluster since it started.'}
           </Empty>
         </Card>
       )}

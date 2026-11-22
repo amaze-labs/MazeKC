@@ -14,7 +14,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 )
 
-// refuseGet answers every get with 403, as the kubemaze-reader role does
+// refuseGet answers every get with 403, as the mazekc-reader role does
 // (it grants list and watch, and get only on pods/log).
 func refuseGet(f interface {
 	PrependReactor(verb, resource string, reaction k8stesting.ReactionFunc)

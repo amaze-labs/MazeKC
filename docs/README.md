@@ -1,6 +1,6 @@
-# KubeMaze documentation
+# MazeKC documentation
 
-New here? The [project README](../README.md) shows what KubeMaze looks like and
+New here? The [project README](../README.md) shows what MazeKC looks like and
 gets it running. These guides cover the rest.
 
 ## Guides
@@ -18,13 +18,13 @@ deliberate) and [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
 ## Common tasks
 
 - [Create a read-only kubeconfig for a remote cluster](kubernetes-access.md#a-remote-cluster-serviceaccount-and-token)
-- [Run KubeMaze inside the cluster it watches](installation.md#kubernetes)
-- [Put KubeMaze behind a reverse proxy with HTTPS](installation.md#https-and-reverse-proxies)
+- [Run MazeKC inside the cluster it watches](installation.md#kubernetes)
+- [Put MazeKC behind a reverse proxy with HTTPS](installation.md#https-and-reverse-proxies)
 - [Add a cluster](configuration.md#changing-the-configuration)
 - [Change the password](configuration.md#changing-the-password)
 - [Upgrade to a new release](installation.md#upgrading)
 
-## What KubeMaze deliberately does not do
+## What MazeKC deliberately does not do
 
 No scale, restart, delete, edit, exec or port-forward: the code makes no call
 that changes a cluster, and the reader ClusterRole could not allow one. No

@@ -118,7 +118,7 @@ jobs:
           platforms: linux/amd64
           push: false
           load: true
-          tags: kubemaze:ci
+          tags: mazekc:ci
           build-args: |
             VERSION=ci-smoke
           # A scope of its own: the release must never reuse layers written
@@ -142,7 +142,7 @@ jobs:
           cat > "$RUNNER_TEMP/config.yaml" <<'EOF'
           clusters:
             - name: nowhere
-              kubeconfig: /etc/kubemaze/kubeconfig.yaml
+              kubeconfig: /etc/mazekc/kubeconfig.yaml
           EOF
           cat > "$RUNNER_TEMP/kubeconfig.yaml" <<'EOF'
           apiVersion: v1
@@ -159,13 +159,13 @@ jobs:
           current-context: nowhere
           EOF
           docker run -d --name smoke -p 8080:8080 \
-            -e KUBEMAZE_CONFIG=/etc/kubemaze/config.yaml \
-            -e KUBEMAZE_PASSWORD_HASH='$2a$12$zHU1ANxLayFRsAMffyGGGudRRHkklGXFL6011DQfk4r5mSNGV1AN.' \
-            -e KUBEMAZE_SESSION_KEY="$(head -c 32 /dev/urandom | base64)" \
-            -v "$RUNNER_TEMP/config.yaml:/etc/kubemaze/config.yaml:ro" \
-            -v "$RUNNER_TEMP/kubeconfig.yaml:/etc/kubemaze/kubeconfig.yaml:ro" \
+            -e MAZEKC_CONFIG=/etc/mazekc/config.yaml \
+            -e MAZEKC_PASSWORD_HASH='$2a$12$zHU1ANxLayFRsAMffyGGGudRRHkklGXFL6011DQfk4r5mSNGV1AN.' \
+            -e MAZEKC_SESSION_KEY="$(head -c 32 /dev/urandom | base64)" \
+            -v "$RUNNER_TEMP/config.yaml:/etc/mazekc/config.yaml:ro" \
+            -v "$RUNNER_TEMP/kubeconfig.yaml:/etc/mazekc/kubeconfig.yaml:ro" \
             --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-            kubemaze:ci
+            mazekc:ci
           for _ in $(seq 1 30); do
             if code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz 2>/dev/null) && [ "$code" = "200" ]; then
               body=$(curl -fsS http://127.0.0.1:8080/api/version)

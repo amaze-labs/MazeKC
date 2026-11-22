@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Two disposable k3s servers with INVENTED workloads. Never point real
 # kubeconfigs here. homelab keeps metrics-server; edge-pi disables it.
-name: kubemaze-dev
+name: mazekc-dev
 
 x-k3s: &k3s
   image: rancher/k3s:v1.36.6-k3s1
@@ -14,10 +14,10 @@ x-k3s: &k3s
 services:
   homelab:
     <<: *k3s
-    container_name: kubemaze-homelab
+    container_name: mazekc-homelab
     command: server --tls-san 127.0.0.1 --disable=traefik --disable=servicelb --node-name homelab-01
     environment:
-      K3S_TOKEN: kubemaze-dev-homelab
+      K3S_TOKEN: mazekc-dev-homelab
       K3S_KUBECONFIG_OUTPUT: /output/kubeconfig.yaml
       K3S_KUBECONFIG_MODE: "644"
     volumes:
@@ -27,10 +27,10 @@ services:
 
   edge-pi:
     <<: *k3s
-    container_name: kubemaze-edge-pi
+    container_name: mazekc-edge-pi
     command: server --tls-san 127.0.0.1 --disable=traefik --disable=servicelb --disable=metrics-server --node-name edge-pi-01
     environment:
-      K3S_TOKEN: kubemaze-dev-edge-pi
+      K3S_TOKEN: mazekc-dev-edge-pi
       K3S_KUBECONFIG_OUTPUT: /output/kubeconfig.yaml
       K3S_KUBECONFIG_MODE: "644"
     volumes:

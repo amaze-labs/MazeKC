@@ -7,7 +7,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
-	"github.com/amaze-labs/KubeMaze/internal/cluster"
+	"github.com/amaze-labs/MazeKC/internal/cluster"
 )
 
 // Kind is a listable resource of a cluster. Count is known for cached kinds

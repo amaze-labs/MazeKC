@@ -318,7 +318,7 @@ func TestStateChangingPostsAreSameOrigin(t *testing.T) {
 	mux, _ := testHandler(t)
 	send := func(path string, hdr map[string]string) int {
 		req := httptest.NewRequest("POST", path, strings.NewReader(`{"password":"hunter2"}`))
-		req.Host = "kubemaze.example.com"
+		req.Host = "mazekc.example.com"
 		req.RemoteAddr = "1.2.3.4:5555"
 		for k, v := range hdr {
 			req.Header.Set(k, v)
@@ -337,9 +337,9 @@ func TestStateChangingPostsAreSameOrigin(t *testing.T) {
 			{map[string]string{"Sec-Fetch-Site": "same-site"}, http.StatusForbidden},
 			{map[string]string{"Sec-Fetch-Site": "none"}, http.StatusForbidden},
 			// Sec-Fetch-Site decides when present, whatever Origin says.
-			{map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://kubemaze.example.com"}, http.StatusForbidden},
+			{map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://mazekc.example.com"}, http.StatusForbidden},
 			// Older browsers: Origin against Host.
-			{map[string]string{"Origin": "https://kubemaze.example.com"}, http.StatusNoContent},
+			{map[string]string{"Origin": "https://mazekc.example.com"}, http.StatusNoContent},
 			{map[string]string{"Origin": "https://evil.example.net"}, http.StatusForbidden},
 			{map[string]string{"Origin": "null"}, http.StatusForbidden},
 			// Not a browser: neither header.

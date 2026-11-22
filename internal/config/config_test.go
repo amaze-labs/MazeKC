@@ -19,7 +19,7 @@ func writeConfig(t *testing.T, body string) string {
 }
 
 func TestLoadValid(t *testing.T) {
-	t.Setenv("KC_DIR", "/etc/kubemaze/kubeconfigs")
+	t.Setenv("KC_DIR", "/etc/mazekc/kubeconfigs")
 	cfg, err := Load(writeConfig(t, `
 clusters:
   - name: homelab
@@ -41,7 +41,7 @@ secrets:
 		t.Fatalf("got %d clusters, want 2", len(cfg.Clusters))
 	}
 	a, b := cfg.Clusters[0], cfg.Clusters[1]
-	if a.Kubeconfig != "/etc/kubemaze/kubeconfigs/homelab.yaml" || a.Context != "homelab-admin" || a.Color != "#7b61ff" {
+	if a.Kubeconfig != "/etc/mazekc/kubeconfigs/homelab.yaml" || a.Context != "homelab-admin" || a.Color != "#7b61ff" {
 		t.Errorf("cluster 0 = %+v", a)
 	}
 	if !b.InCluster || b.Color != "#8b93a7" {

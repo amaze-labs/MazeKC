@@ -1,19 +1,19 @@
 services:
-  kubemaze:
+  mazekc:
     build:
       context: ..
       dockerfile: docker/Dockerfile
       args:
-        VERSION: ${KUBEMAZE_VERSION:-dev}
-    image: kubemaze:${KUBEMAZE_VERSION:-dev}
+        VERSION: ${MAZEKC_VERSION:-dev}
+    image: mazekc:${MAZEKC_VERSION:-dev}
     ports:
       - "8080:8080"
     environment:
-      KUBEMAZE_CONFIG: /etc/kubemaze/config.yaml
-      KUBEMAZE_PASSWORD_HASH: ${KUBEMAZE_PASSWORD_HASH:?run "kubemaze hash" and export it}
-      KUBEMAZE_SESSION_KEY: ${KUBEMAZE_SESSION_KEY:?run "openssl rand -base64 32" and export it}
-      KUBEMAZE_SECURE_COOKIE: ${KUBEMAZE_SECURE_COOKIE:-}
+      MAZEKC_CONFIG: /etc/mazekc/config.yaml
+      MAZEKC_PASSWORD_HASH: ${MAZEKC_PASSWORD_HASH:?run "mazekc hash" and export it}
+      MAZEKC_SESSION_KEY: ${MAZEKC_SESSION_KEY:?run "openssl rand -base64 32" and export it}
+      MAZEKC_SECURE_COOKIE: ${MAZEKC_SECURE_COOKIE:-}
     volumes:
-      - ../config.yaml:/etc/kubemaze/config.yaml:ro
-      - ../kubeconfigs:/etc/kubemaze/kubeconfigs:ro
+      - ../config.yaml:/etc/mazekc/config.yaml:ro
+      - ../kubeconfigs:/etc/mazekc/kubeconfigs:ro
     restart: unless-stopped

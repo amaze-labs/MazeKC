@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Package server wires the KubeMaze route table, security headers and caching.
+// Package server wires the MazeKC route table, security headers and caching.
 package server
 
 import (
@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/amaze-labs/KubeMaze/internal/auth"
+	"github.com/amaze-labs/MazeKC/internal/auth"
 )
 
 // Options are the dependencies of the HTTP handler.

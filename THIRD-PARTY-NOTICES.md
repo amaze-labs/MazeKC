@@ -1,6 +1,6 @@
 # Third-party notices
 
-KubeMaze is licensed under the GNU Affero General Public License v3.0 or later
+MazeKC is licensed under the GNU Affero General Public License v3.0 or later
 (see [LICENSE](LICENSE)). It includes, and links against, the components below.
 Every one is under a licence compatible with the AGPL-3.0-or-later (permissive
 licences, and the Apache License 2.0, which is compatible with version 3 of the
