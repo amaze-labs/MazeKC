@@ -105,13 +105,24 @@ describe('affectedBy', () => {
 
 describe('liveLabel', () => {
   const now = new Date('2026-11-22T12:00:00Z')
+  const ok = (ago: number) => ({ dataUpdatedAt: now.getTime() - ago, isError: false })
   it('says live only for an open stream', () => {
-    expect(liveLabel('live', now.getTime() - 600_000, now)).toBe('live')
+    expect(liveLabel('live', ok(600_000), now)).toBe('live')
+    expect(liveLabel('live', { ...ok(600_000), live: true }, now)).toBe('live')
   })
   it('otherwise says what the data is and how old', () => {
-    expect(liveLabel('offline', now.getTime() - 180_000, now)).toBe('offline · 3m ago')
-    expect(liveLabel('connecting', now.getTime() - 5_000, now)).toBe('connecting · 5s ago')
-    expect(liveLabel('offline', 0, now)).toBe('offline')
+    expect(liveLabel('offline', ok(180_000), now)).toBe('offline · 3m ago')
+    expect(liveLabel('connecting', ok(5_000), now)).toBe('connecting · 5s ago')
+    expect(liveLabel('offline', { dataUpdatedAt: 0, isError: false }, now)).toBe('offline')
+  })
+  it('does not say live when the last refetch failed, even with the stream open', () => {
+    expect(liveLabel('live', { ...ok(120_000), isError: true }, now)).toBe('not current · 2m ago')
+  })
+  it('says how old a list the server does not keep live is', () => {
+    expect(liveLabel('live', { ...ok(60_000), live: false }, now)).toBe('not live · 1m ago')
+    expect(liveLabel('live', { dataUpdatedAt: 0, isError: false, live: false }, now)).toBe('not live')
+    // A closed stream is the bigger reason.
+    expect(liveLabel('offline', { ...ok(60_000), live: false }, now)).toBe('offline · 1m ago')
   })
 })
 
@@ -201,6 +212,15 @@ describe('startStream', () => {
     expect(invalidateAlls()).toBe(0)
     FakeES.all[1].open()
     expect(invalidateAlls()).toBe(1)
+  })
+
+  it('makes every cluster-dependent screen stale on a clusters event', () => {
+    FakeES.all[0].open()
+    FakeES.all[0].listeners.get('clusters')!({ data: '{}' })
+    const invalidated = invalidate.mock.calls.map((c) => (c[0] as { queryKey: readonly unknown[] }).queryKey[0])
+    expect(invalidated).toEqual(expect.arrayContaining(['clusters', 'attention', 'podgrid', 'overview', 'events', 'list', 'detail', 'kinds']))
+    // Prefixes: each key covers every query of its kind.
+    for (const c of invalidate.mock.calls) expect((c[0] as { queryKey: readonly unknown[] }).queryKey).toHaveLength(1)
   })
 
   it('turns a changed event on a triage kind into a predicate invalidation', () => {

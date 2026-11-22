@@ -36,7 +36,7 @@ export function Attention() {
         {a ? `${a.items.length} ${a.items.length === 1 ? 'issue' : 'issues'}` : '…'}
         {a && a.unreachable.length > 0 && <span className="text-bad"> · {a.unreachable.length} unreachable</span>}
         {' · '}
-        {liveLabel(live, q.dataUpdatedAt)}
+        {liveLabel(live, q)}
       </p>
 
       {q.isPending && <div className="card mt-5 h-[240px]" aria-hidden="true" />}
