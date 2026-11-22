@@ -43,4 +43,16 @@ describe('clusterView', () => {
     setGridGroup('cluster')
     expect(getGridGroup()).toBe('cluster')
   })
+  it('follows the choice when storage reads but will not write (quota full)', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => 'grid',
+      setItem: () => {
+        throw new Error('QuotaExceededError')
+      },
+      removeItem: () => {},
+      clear: () => {},
+    })
+    setClusterView('list')
+    expect(getClusterView()).toBe('list')
+  })
 })
