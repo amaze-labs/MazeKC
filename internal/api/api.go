@@ -32,6 +32,9 @@ const (
 	// relatedTimeout bounds each optional lookup of a detail (related
 	// objects, owners, usage): a slow one is skipped, not fatal.
 	relatedTimeout = 3 * time.Second
+	// maxLogFollows bounds the log follow streams open at once, process-wide:
+	// each holds a connection to an API server for as long as it lasts.
+	maxLogFollows = 8
 )
 
 // API is the handler of every /api route except auth, version and healthz.
@@ -45,6 +48,7 @@ type API struct {
 	debounce  time.Duration // SSE invalidation window
 	heartbeat time.Duration // SSE keep-alive comment period
 	streams   atomic.Int64  // open /api/stream connections
+	follows   chan struct{} // one slot per open log follow stream
 }
 
 // New returns the API handler over m.
@@ -56,6 +60,7 @@ func newAPI(m *cluster.Manager, secrets config.SecretsConfig, log *slog.Logger) 
 	a := &API{
 		m: m, secrets: secrets, log: log, now: time.Now,
 		debounce: time.Second, heartbeat: 25 * time.Second,
+		follows: make(chan struct{}, maxLogFollows),
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/clusters", a.timed(a.handleClusters))

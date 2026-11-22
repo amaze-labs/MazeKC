@@ -124,6 +124,23 @@ func TestLogFollowEndOnlyAtEOF(t *testing.T) {
 	}
 }
 
+func TestLogFollowsCapped(t *testing.T) {
+	a, _ := fixture{}.start(t)
+	for range maxLogFollows {
+		a.follows <- struct{}{} // every slot taken
+	}
+	get(t, a, "/api/clusters/homelab/logs/photo-ml/web-0/stream", 429, nil)
+	<-a.follows // one free
+	// Every way out gives the slot back: an error before the stream, and
+	// a stream that ran to its end.
+	get(t, a, "/api/clusters/homelab/logs/photo-ml/nobody/stream", 404, nil)
+	get(t, a, "/api/clusters/homelab/logs/photo-ml/web-0/stream?tail=x", 400, nil)
+	get(t, a, "/api/clusters/homelab/logs/photo-ml/web-0/stream", 200, nil)
+	if n := len(a.follows); n != maxLogFollows-1 {
+		t.Fatalf("%d slots taken, want %d", n, maxLogFollows-1)
+	}
+}
+
 func TestLogStreamConnectTimeout(t *testing.T) {
 	old := logConnectTimeout
 	logConnectTimeout = 100 * time.Millisecond
