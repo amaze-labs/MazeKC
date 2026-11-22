@@ -21,13 +21,16 @@ const lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
 //     stringData) and the last-applied-configuration annotation, which
 //     carries the values, is removed.
 //
-// Kinds named Secret in any API group are treated as Secrets.
-func redact(obj map[string]any) {
+// kind is the kind the caller resolved for the object; the object is a
+// Secret when either kind or its own "kind" field says so, so an object
+// whose map lacks the field is still redacted. Kinds named Secret in any API
+// group are treated as Secrets.
+func redact(obj map[string]any, kind string) {
 	md, _ := obj["metadata"].(map[string]any)
 	if md != nil {
 		delete(md, "managedFields")
 	}
-	if kind, _ := obj["kind"].(string); kind != "Secret" {
+	if own, _ := obj["kind"].(string); own != "Secret" && kind != "Secret" {
 		return
 	}
 	if md != nil {

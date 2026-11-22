@@ -136,8 +136,10 @@ func (a *API) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return typ != corev1.EventTypeWarning || e.Type == corev1.EventTypeWarning
 	}
 	all := []Event{}
-	for _, c := range clusters {
-		all = append(all, cachedEvents(c, newResolver(r.Context(), c), "", maxEvents, keep)...)
+	for _, evs := range perCluster(clusters, func(c *cluster.Cluster) []Event {
+		return cachedEvents(c, newResolver(r.Context(), c), "", maxEvents, keep)
+	}) {
+		all = append(all, evs...)
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].last.After(all[j].last) })
 	if len(all) > maxEvents {

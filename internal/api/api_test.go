@@ -198,9 +198,9 @@ func TestOverviewCategoriesAndWarnings(t *testing.T) {
 		} `json:"nodes"`
 		Categories []struct {
 			ID      string `json:"id"`
-			Count   int    `json:"count"`
-			Failing int    `json:"failing"`
-			Pending int    `json:"pending"`
+			Count   *int   `json:"count"`
+			Failing *int   `json:"failing"`
+			Pending *int   `json:"pending"`
 		} `json:"categories"`
 		Warnings []jsonEvent `json:"warnings"`
 	}
@@ -227,8 +227,18 @@ func TestOverviewCategoriesAndWarnings(t *testing.T) {
 	}
 	w := body.Categories[ids["workloads"]]
 	// 3 pods + 1 deployment; failing: crash-looping pod + deployment; pending: pending pod
-	if w.Count != 4 || w.Failing != 2 || w.Pending != 1 {
+	if w.Count == nil || *w.Count != 4 || *w.Failing != 2 || *w.Pending != 1 {
 		t.Fatalf("workloads = %+v", w)
+	}
+	cl := body.Categories[ids["cluster"]]
+	// 1 node + 1 namespace; the node has DiskPressure
+	if cl.Count == nil || *cl.Count != 2 || *cl.Failing != 0 || *cl.Pending != 1 {
+		t.Fatalf("cluster = %+v", cl)
+	}
+	// Nothing of config is cached: unknown, not 0.
+	cfg := body.Categories[ids["config"]]
+	if cfg.Count != nil || cfg.Failing != nil || cfg.Pending != nil {
+		t.Fatalf("config = %+v", cfg)
 	}
 	// Warnings: last hour only, newest first, Warning only.
 	if len(body.Warnings) != 2 {
@@ -256,6 +266,24 @@ func TestOverviewWarningsCapped(t *testing.T) {
 	get(t, a, "/api/clusters/homelab/overview", 200, &body)
 	if len(body.Warnings) != 20 {
 		t.Fatalf("warnings = %d, want 20", len(body.Warnings))
+	}
+}
+
+func TestOverviewCountsRunningInformers(t *testing.T) {
+	a, _ := fixture{}.start(t)
+	get(t, a, "/api/clusters/homelab/r/core/v1/secrets?namespace=photo-ml", 200, nil) // starts the informer
+	var body struct {
+		Categories []struct {
+			ID      string `json:"id"`
+			Count   *int   `json:"count"`
+			Failing *int   `json:"failing"`
+		} `json:"categories"`
+	}
+	get(t, a, "/api/clusters/homelab/overview", 200, &body)
+	for _, c := range body.Categories {
+		if c.ID == "config" && (c.Count == nil || *c.Count != 1 || c.Failing != nil) {
+			t.Fatalf("config = count %v failing %v", c.Count, c.Failing)
+		}
 	}
 }
 
@@ -523,7 +551,7 @@ func TestRedactSecretData(t *testing.T) {
 		"metadata": map[string]any{"name": "trainer-token", "managedFields": []any{map[string]any{"manager": "kubectl"}}},
 		"data":     map[string]any{"token": "czNjcjN0LXZhbHVl", "empty": "", "broken": "%%%"},
 	}
-	redact(obj)
+	redact(obj, "Secret")
 	data := obj["data"].(map[string]any)
 	if data["token"] != "<redacted: 12 bytes>" || data["empty"] != "<redacted: 0 bytes>" || data["broken"] != "<redacted: 3 bytes>" {
 		t.Fatalf("data = %v", data)
@@ -542,7 +570,7 @@ func TestRedactSecretStringDataAndLastApplied(t *testing.T) {
 		}},
 		"stringData": map[string]any{"password": "hunter2-hunter2"},
 	}
-	redact(obj)
+	redact(obj, "Secret")
 	if got := obj["stringData"].(map[string]any)["password"]; got != "<redacted: 15 bytes>" {
 		t.Fatalf("stringData = %v", got)
 	}
@@ -552,12 +580,32 @@ func TestRedactSecretStringDataAndLastApplied(t *testing.T) {
 	}
 	// Non-secrets keep their data but lose managedFields.
 	cm := map[string]any{"kind": "ConfigMap", "metadata": map[string]any{"managedFields": []any{}}, "data": map[string]any{"k": "v"}}
-	redact(cm)
+	redact(cm, "ConfigMap")
 	if cm["data"].(map[string]any)["k"] != "v" {
 		t.Fatal("configmap data redacted")
 	}
 	if _, ok := cm["metadata"].(map[string]any)["managedFields"]; ok {
 		t.Fatal("configmap managedFields kept")
+	}
+}
+
+func TestRedactSecretWithoutKindField(t *testing.T) {
+	obj := map[string]any{
+		"metadata": map[string]any{"name": "relay", "annotations": map[string]any{lastApplied: "{}"}},
+		"data":     map[string]any{"token": "czNjcjN0LXZhbHVl"},
+	}
+	redact(obj, "Secret")
+	if got := obj["data"].(map[string]any)["token"]; got != "<redacted: 12 bytes>" {
+		t.Fatalf("data = %v", got)
+	}
+	if _, ok := obj["metadata"].(map[string]any)["annotations"].(map[string]any)[lastApplied]; ok {
+		t.Fatal("last-applied kept")
+	}
+	// The object's own field is enough too.
+	own := map[string]any{"kind": "Secret", "data": map[string]any{"k": "dg=="}}
+	redact(own, "")
+	if own["data"].(map[string]any)["k"] != "<redacted: 1 bytes>" {
+		t.Fatalf("own kind = %v", own["data"])
 	}
 }
 

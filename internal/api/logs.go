@@ -30,6 +30,9 @@ const (
 	defaultContainerAnnotation = "kubectl.kubernetes.io/default-container"
 )
 
+// logConnectTimeout bounds opening a follow stream (a variable for tests).
+var logConnectTimeout = requestTimeout
+
 // LogLine is one log line; TS is the RFC3339Nano timestamp the kubelet put
 // in front of it ("" if there was none).
 type LogLine struct {
@@ -138,25 +141,37 @@ func (a *API) handleLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rc.Close()
-	br := bufio.NewReaderSize(rc, 32<<10)
-	lines := []LogLine{}
-	var read int
+	lines, truncated, err := readLog(rc, tail)
+	if err != nil {
+		// A read error can name the API server: never return it. What
+		// arrived is still worth showing, marked incomplete.
+		a.log.Debug("log read failed", "cluster", t.c.Name(), "err", err.Error())
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lines": lines, "truncated": truncated})
+}
+
+// readLog reads a (bounded) log into lines. truncated is set when the tail
+// or the byte limit was reached, or when reading failed (err is then set,
+// with the lines read so far).
+func readLog(r io.Reader, tail int64) (lines []LogLine, truncated bool, err error) {
+	br := bufio.NewReaderSize(r, 32<<10)
+	lines = []LogLine{}
+	read := 0
 	for {
-		line, n, err := readLine(br)
+		line, n, rerr := readLine(br)
 		read += n
 		if n > 0 {
 			lines = append(lines, splitTimestamp(line))
 		}
-		if err != nil {
-			if !errors.Is(err, io.EOF) {
-				a.fail(w, t.c, err)
-				return
+		if rerr != nil {
+			if !errors.Is(rerr, io.EOF) {
+				err = rerr
 			}
 			break
 		}
 	}
-	truncated := int64(len(lines)) >= tail || read >= logLimitBytes
-	writeJSON(w, http.StatusOK, map[string]any{"lines": lines, "truncated": truncated})
+	truncated = err != nil || int64(len(lines)) >= tail || read >= logLimitBytes
+	return lines, truncated, err
 }
 
 // readLine reads one line without its line ending, cut at maxLineBytes. n is
@@ -196,11 +211,6 @@ func splitTimestamp(line string) LogLine {
 // ends; closed on client disconnect. tail (default 0) replays that many
 // earlier lines first.
 func (a *API) handleLogStream(w http.ResponseWriter, r *http.Request) {
-	fl, ok := w.(http.Flusher)
-	if !ok {
-		writeError(w, http.StatusInternalServerError, "streaming unsupported")
-		return
-	}
 	t, ok := a.target(w, r)
 	if !ok {
 		return
@@ -209,19 +219,30 @@ func (a *API) handleLogStream(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ctx := r.Context()
+	// The stream lives as long as the client; only connecting is bounded.
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	connect := time.AfterFunc(logConnectTimeout, cancel)
 	opts := &corev1.PodLogOptions{Container: t.container, Follow: true, Timestamps: true, TailLines: new(tail)}
 	rc, err := t.c.PodLogs(ctx, t.ns, t.pod, opts)
+	if !connect.Stop() {
+		if rc != nil {
+			_ = rc.Close()
+		}
+		if r.Context().Err() == nil {
+			writeError(w, http.StatusGatewayTimeout, "timeout")
+		}
+		return
+	}
 	if err != nil {
 		a.fail(w, t.c, err)
 		return
 	}
 	defer rc.Close()
-	startSSE(w)
-	if _, err := io.WriteString(w, ": ok\n\n"); err != nil {
+	s := startSSE(w)
+	if s.send(": ok\n\n") != nil || s.flush() != nil {
 		return
 	}
-	fl.Flush()
 
 	lines := make(chan LogLine, 256)
 	go func() {
@@ -249,31 +270,52 @@ func (a *API) handleLogStream(w http.ResponseWriter, r *http.Request) {
 			return
 		case l, open := <-lines:
 			if !open {
-				_, _ = io.WriteString(w, "event: end\ndata: {}\n\n")
-				fl.Flush()
+				_ = s.send("event: end\ndata: {}\n\n")
+				_ = s.flush()
 				return
 			}
 			data, _ := json.Marshal(l)
-			if _, err := io.WriteString(w, "event: line\ndata: "+string(data)+"\n\n"); err != nil {
+			if s.send("event: line\ndata: "+string(data)+"\n\n") != nil {
 				return
 			}
-			if len(lines) == 0 {
-				fl.Flush()
+			if len(lines) == 0 && s.flush() != nil {
+				return
 			}
 		case <-hb.C:
-			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+			if s.send(": ping\n\n") != nil || s.flush() != nil {
 				return
 			}
-			fl.Flush()
 		}
 	}
 }
 
-// startSSE writes the headers of an event stream.
-func startSSE(w http.ResponseWriter) {
+// sseWriteTimeout bounds each write to an event stream, so a client that
+// stops reading cannot hold a handler forever.
+const sseWriteTimeout = 30 * time.Second
+
+// sseWriter writes an event stream with a deadline on every write.
+type sseWriter struct {
+	w  http.ResponseWriter
+	rc *http.ResponseController
+}
+
+func (s sseWriter) send(text string) error {
+	_ = s.rc.SetWriteDeadline(time.Now().Add(sseWriteTimeout)) // not supported by every writer
+	_, err := io.WriteString(s.w, text)
+	return err
+}
+
+func (s sseWriter) flush() error {
+	_ = s.rc.SetWriteDeadline(time.Now().Add(sseWriteTimeout))
+	return s.rc.Flush()
+}
+
+// startSSE writes the headers of an event stream and returns its writer.
+func startSSE(w http.ResponseWriter) sseWriter {
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
+	return sseWriter{w: w, rc: http.NewResponseController(w)}
 }
