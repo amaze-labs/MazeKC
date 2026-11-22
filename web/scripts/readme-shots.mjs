@@ -6,8 +6,8 @@
 //   dev/k3s/up.sh && dev/run.sh      # in another terminal
 //   MAZEKC_URL=http://127.0.0.1:8080 npm run readme-shots
 //
-// Phone: 390×844 at DPR 2, light and dark: Clusters, Cluster, Pods, a Pod and
-// its Logs. Desktop: 1440×900, light: the three-pane pod view. overview.png is
+// Phone: 390×844 at DPR 2, light and dark: Clusters (list and pod grid),
+// Cluster, Pods, a Pod and its Logs. Desktop: 1440×900, light: the three-pane pod view. overview.png is
 // three of the phone shots side by side.
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -25,6 +25,7 @@ const desktop = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }
 
 const screens = [
   { name: 'clusters', path: '/', ready: 'text=Your clusters' },
+  { name: 'grid', path: '/', ready: 'text=homelab-01', storage: { 'mazekc.clusters.view': 'grid', 'mazekc.clusters.group': 'node' } },
   { name: 'cluster', path: '/c/homelab', ready: 'text=Warnings' },
   { name: 'pods', path: '/c/homelab/k/workloads', ready: 'text=search-indexer-0' },
   { name: 'pod', path: (o) => `/c/homelab/r/core/v1/pods/media/${o.photoMl}`, ready: 'text=Containers' },
@@ -49,6 +50,11 @@ async function session(opts, scheme) {
   return { ctx, page, objects }
 }
 async function go(page, s, objects) {
+  // The view a screen needs (the pod grid), set before it loads, cleared before the next.
+  await page.evaluate((kv) => {
+    localStorage.clear()
+    for (const [k, v] of Object.entries(kv)) localStorage.setItem(k, v)
+  }, s.storage ?? {})
   await page.goto(`${base}${typeof s.path === 'function' ? s.path(objects) : s.path}`)
   await page.locator(s.ready).first().waitFor({ timeout: 20_000 })
   await page.waitForTimeout(1500) // the stream opens and says "live"

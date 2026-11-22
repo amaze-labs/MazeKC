@@ -12,6 +12,9 @@ by construction.
 - **Every cluster in one list**, worst first: nodes, pods and workloads per
   cluster at a glance, with the last known state and its age when a cluster
   cannot be reached. One unreachable cluster never breaks the others.
+- **Every pod as a square** — the Clusters screen also shows as a grid, one
+  square per pod coloured by its state, grouped by node, namespace or cluster:
+  the overall health in one look, and a tap away from the pods behind a row.
 - **Every resource, custom ones included** — drill from a cluster to a
   category, a kind and an object, for every kind the API server offers, CRDs
   and aggregated APIs too.
@@ -38,8 +41,10 @@ by construction.
 | **Clusters**, worst first | **A cluster**: what needs a look |
 | ![A kind's list of pods](docs/images/pods-light.png) | ![A pod with its containers and conditions](docs/images/pod-light.png) |
 | **Pods**, with their state in words | **A pod**: containers, conditions, events, YAML |
-| ![A pod's logs](docs/images/logs-light.png) | ![The same screens in the dark theme](docs/images/clusters-dark.png) |
-| **Logs**, current or previous run | **Dark theme**, following the phone |
+| ![Every pod as a square, grouped by node](docs/images/grid-light.png) | ![A pod's logs](docs/images/logs-light.png) |
+| **The pod grid**, by node, namespace or cluster | **Logs**, current or previous run |
+| ![The pod grid in the dark theme](docs/images/grid-dark.png) | ![The clusters in the dark theme](docs/images/clusters-dark.png) |
+| **The pod grid**, dark | **Dark theme**, following the phone |
 
 On a wide screen the same views become three panes:
 
