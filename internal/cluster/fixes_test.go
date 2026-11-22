@@ -402,6 +402,78 @@ func TestTriageGetBeforeSyncNeedsOnlyList(t *testing.T) {
 	}
 }
 
+func secret(ns, name string) *unstructured.Unstructured {
+	u := &unstructured.Unstructured{}
+	u.SetAPIVersion("v1")
+	u.SetKind("Secret")
+	u.SetNamespace(ns)
+	u.SetName(name)
+	return u
+}
+
+func startSecretCluster(t *testing.T, objs ...runtime.Object) (*Cluster, *dynamicfake.FakeDynamicClient) {
+	t.Helper()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{secretsGVR: "SecretList"}, objs...)
+	disc := fakeDiscovery(&metav1.APIResourceList{GroupVersion: "v1", APIResources: lw("secrets")})
+	c := newClusterForTest("homelab", kubefake.NewClientset(), dyn, disc)
+	c.clock = clocktesting.NewFakePassiveClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	c.Start(ctx)
+	return c, dyn
+}
+
+// Opening one Secret must not cache every Secret of the cluster: it is read
+// with a list restricted to its name and starts no informer.
+func TestGetSecretStartsNoInformer(t *testing.T) {
+	c, dyn := startSecretCluster(t, secret("edge", "registry-pull"), secret("photo-ml", "api-token"))
+	refuseGet(dyn)
+	obj, err := c.GetObject(context.Background(), secretsGVR, "edge", "registry-pull")
+	if err != nil {
+		t.Fatalf("GetObject = %v", err)
+	}
+	if u := obj.(*unstructured.Unstructured); u.GetNamespace() != "edge" || u.GetName() != "registry-pull" {
+		t.Fatalf("GetObject = %s/%s, want edge/registry-pull", u.GetNamespace(), u.GetName())
+	}
+	if c.ondemand.get(secretsGVR) != nil {
+		t.Fatal("GetObject on a Secret started an informer")
+	}
+	for _, a := range dyn.Actions() {
+		if a.GetVerb() == "watch" {
+			t.Fatalf("a watch was sent: %v", a)
+		}
+		if l, ok := a.(k8stesting.ListAction); ok && l.GetListRestrictions().Fields.String() != "metadata.name=registry-pull" {
+			t.Fatalf("a list not restricted to the name was sent: %v", a)
+		}
+	}
+}
+
+// With the Secrets list open (its informer synced), a Secret is read from
+// that cache, without renewing its lease.
+func TestGetSecretUsesListInformer(t *testing.T) {
+	c, dyn := startSecretCluster(t, secret("edge", "registry-pull"))
+	ctx := context.Background()
+	if _, live, err := c.List(ctx, secretsGVR, ""); err != nil || !live {
+		t.Fatalf("List = live %v, err %v", live, err)
+	}
+	l := c.ondemand.get(secretsGVR)
+	c.clock.(*clocktesting.FakePassiveClock).SetTime(c.clock.Now().Add(time.Minute))
+	dyn.ClearActions()
+	if _, err := c.GetObject(ctx, secretsGVR, "edge", "registry-pull"); err != nil {
+		t.Fatalf("GetObject = %v", err)
+	}
+	if n := len(dyn.Actions()); n != 0 {
+		t.Fatalf("GetObject sent %d requests with a synced informer", n)
+	}
+	c.ondemand.mu.Lock()
+	used := l.lastUsed
+	c.ondemand.mu.Unlock()
+	if used.Equal(c.clock.Now()) {
+		t.Fatal("GetObject on a Secret renewed the list's lease")
+	}
+}
+
 // waitChanges reads sub until every wanted change has been seen, or fails
 // after d. Other changes are ignored.
 func waitChanges(t *testing.T, sub <-chan Change, d time.Duration, want ...Change) {

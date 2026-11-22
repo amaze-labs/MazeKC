@@ -186,7 +186,8 @@ func (c *Cluster) List(ctx context.Context, gvr schema.GroupVersionResource, nam
 
 // GetObject returns one object, from the cache when it holds the kind, else
 // with a list restricted to its name (fieldSelector metadata.name). An
-// on-demand kind's informer is started or renewed, as by List. A missing
+// on-demand kind's informer is started or renewed, as by List, except for
+// Secrets: reading one never caches them all. A missing
 // object is a Kubernetes NotFound error. The returned object is a copy.
 func (c *Cluster) GetObject(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (runtime.Object, error) {
 	if c.IsTriage(gvr) {
