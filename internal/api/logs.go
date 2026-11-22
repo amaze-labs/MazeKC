@@ -25,8 +25,12 @@ import (
 const (
 	defaultTail   = 500
 	maxTail       = 5000
-	logLimitBytes = 2 << 20  // per JSON log request
+	logLimitBytes = 2 << 20  // kept per JSON log request: the newest lines that fit
 	maxLineBytes  = 64 << 10 // longer lines are cut
+	// logReadLimit stops reading a JSON log request's stream, whatever the
+	// tail: the kubelet sends at most tail lines, so this is reached only
+	// with very long lines, or by a stream that does not stop.
+	logReadLimit = 16 * logLimitBytes
 	// defaultContainerAnnotation names the container kubectl picks by default.
 	defaultContainerAnnotation = "kubectl.kubernetes.io/default-container"
 )
@@ -132,9 +136,12 @@ func (a *API) handleLogs(w http.ResponseWriter, r *http.Request) {
 		tail = defaultTail
 	}
 	prev := r.URL.Query().Get("previous")
+	// No LimitBytes: the kubelet seeks to the start of the last tail lines
+	// and reads forward, so a byte limit would cut the newest lines. readLog
+	// keeps the newest that fit instead.
 	opts := &corev1.PodLogOptions{
 		Container: t.container, Previous: prev == "1" || prev == "true", Timestamps: true,
-		TailLines: new(tail), LimitBytes: new(int64(logLimitBytes)),
+		TailLines: new(tail),
 	}
 	rc, err := t.c.PodLogs(r.Context(), t.ns, t.pod, opts)
 	if err != nil {
@@ -151,47 +158,78 @@ func (a *API) handleLogs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"lines": lines, "truncated": truncated})
 }
 
-// readLog reads a (bounded) log into lines. truncated is set when the tail
-// or the byte limit was reached, or when reading failed (err is then set,
-// with the lines read so far).
+// readLog reads a log and keeps its newest lines: at most tail (≥ 1) of
+// them and at most logLimitBytes in all, dropping the oldest. It stops after
+// logReadLimit bytes. truncated means something is missing from what the
+// stream held: lines dropped, a line cut at maxLineBytes, the read limit
+// reached, or a read error (err is then set, with the lines kept so far).
 func readLog(r io.Reader, tail int64) (lines []LogLine, truncated bool, err error) {
 	br := bufio.NewReaderSize(r, 32<<10)
 	lines = []LogLine{}
-	read := 0
+	start, size, read := 0, 0, 0 // the window is lines[start:]
 	for {
-		line, n, rerr := readLine(br)
+		line, n, cut, rerr := readLine(br)
 		read += n
 		if n > 0 {
-			lines = append(lines, splitTimestamp(line))
+			l := splitTimestamp(line)
+			lines = append(lines, l)
+			size += lineSize(l)
+			truncated = truncated || cut
+			for int64(len(lines)-start) > tail || size > logLimitBytes {
+				size -= lineSize(lines[start])
+				lines[start] = LogLine{}
+				start++
+				truncated = true
+			}
+			if start > 1024 && start > len(lines)/2 {
+				lines = append(lines[:0], lines[start:]...)
+				start = 0
+			}
 		}
 		if rerr != nil {
 			if !errors.Is(rerr, io.EOF) {
 				err = rerr
+				truncated = true
 			}
 			break
 		}
+		if read >= logReadLimit {
+			truncated = true
+			break
+		}
 	}
-	truncated = err != nil || int64(len(lines)) >= tail || read >= logLimitBytes
-	return lines, truncated, err
+	return lines[start:], truncated, err
 }
 
+// lineSize is what a kept line counts against logLimitBytes.
+func lineSize(l LogLine) int { return len(l.TS) + len(l.Text) }
+
 // readLine reads one line without its line ending, cut at maxLineBytes. n is
-// the number of bytes consumed (0 only at the end of the stream).
-func readLine(br *bufio.Reader) (string, int, error) {
+// the number of bytes consumed (0 only at the end of the stream); cut says
+// the line was longer than maxLineBytes.
+func readLine(br *bufio.Reader) (line string, n int, cut bool, err error) {
 	var buf []byte
-	n := 0
+	var last []byte
 	for {
-		chunk, err := br.ReadSlice('\n')
+		chunk, rerr := br.ReadSlice('\n')
 		n += len(chunk)
 		if room := maxLineBytes - len(buf); room > 0 {
 			buf = append(buf, chunk[:min(len(chunk), room)]...)
 		}
-		if errors.Is(err, bufio.ErrBufferFull) {
+		if errors.Is(rerr, bufio.ErrBufferFull) {
 			continue
 		}
-		buf = bytes.TrimRight(buf, "\r\n")
-		return strings.ToValidUTF8(string(buf), "�"), n, err
+		last, err = chunk, rerr
+		break
 	}
+	content := n // without the line ending
+	if bytes.HasSuffix(last, []byte("\r\n")) {
+		content -= 2
+	} else if bytes.HasSuffix(last, []byte("\n")) {
+		content--
+	}
+	buf = bytes.TrimRight(buf, "\r\n")
+	return strings.ToValidUTF8(string(buf), "�"), n, content > maxLineBytes, err
 }
 
 // splitTimestamp separates the kubelet's RFC3339Nano prefix from the text.
@@ -257,7 +295,7 @@ func (a *API) followLog(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		defer close(lines)
 		br := bufio.NewReaderSize(rc, 32<<10)
 		for {
-			line, n, err := readLine(br)
+			line, n, _, err := readLine(br)
 			if n > 0 {
 				select {
 				case lines <- splitTimestamp(line):

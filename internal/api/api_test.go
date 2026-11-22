@@ -690,7 +690,9 @@ func TestLogsPrevious(t *testing.T) {
 	}
 	get(t, a, "/api/clusters/homelab/logs/photo-ml/trainer-7d9f-abcde?previous=1", 200, &body)
 	if got == nil || !got.Previous || got.TailLines == nil || *got.TailLines != 500 || !got.Timestamps ||
-		got.Container != "trainer" || got.LimitBytes == nil {
+		got.Container != "trainer" || got.LimitBytes != nil {
+		// LimitBytes with a tail would cut the newest lines: the kubelet
+		// reads forward from the start of the tail.
 		t.Fatalf("options = %+v", got)
 	}
 	if len(body.Lines) != 2 || body.Lines[0].TS != "2026-11-22T10:00:00.123456789Z" || body.Lines[0].Text != "loading model" ||
@@ -698,8 +700,13 @@ func TestLogsPrevious(t *testing.T) {
 		t.Fatalf("lines = %+v", body)
 	}
 	get(t, a, "/api/clusters/homelab/logs/photo-ml/trainer-7d9f-abcde?tail=2", 200, &body)
-	if *got.TailLines != 2 || got.Previous || !body.Truncated {
-		t.Fatalf("tail=2: options %+v, truncated %v", got, body.Truncated)
+	if *got.TailLines != 2 || got.Previous || body.Truncated || len(body.Lines) != 2 {
+		t.Fatalf("tail=2 of 2 lines: options %+v, body %+v", got, body)
+	}
+	// The fake ignores TailLines: more lines than asked keep the newest.
+	get(t, a, "/api/clusters/homelab/logs/photo-ml/trainer-7d9f-abcde?tail=1", 200, &body)
+	if !body.Truncated || len(body.Lines) != 1 || body.Lines[0].Text != "panic: out of memory" {
+		t.Fatalf("tail=1: %+v", body)
 	}
 	get(t, a, "/api/clusters/homelab/logs/photo-ml/trainer-7d9f-abcde?tail=99999", 200, &body)
 	if *got.TailLines != 5000 {
