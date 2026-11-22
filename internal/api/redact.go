@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"unicode/utf8"
 )
 
 // lastApplied holds the whole object as last applied by kubectl: for a
@@ -101,23 +102,38 @@ func secretKeys(obj map[string]any) []SecretKey {
 	return keys
 }
 
-// secretValue returns the value of key in a Secret map.
-func secretValue(obj map[string]any, key string) (string, bool) {
+// secretValue returns the value of key in a Secret map, as bytes.
+func secretValue(obj map[string]any, key string) ([]byte, bool) {
 	if sd, ok := obj["stringData"].(map[string]any); ok {
 		if v, ok := sd[key].(string); ok {
-			return v, true
+			return []byte(v), true
 		}
 	}
 	if data, ok := obj["data"].(map[string]any); ok {
 		if v, ok := data[key].(string); ok {
 			b, err := base64.StdEncoding.DecodeString(v)
 			if err != nil {
-				return "", false
+				return nil, false
 			}
-			return string(b), true
+			return b, true
 		}
 	}
-	return "", false
+	return nil, false
+}
+
+// Revealed is the reveal endpoint's answer. A value that is not valid UTF-8
+// (a keystore, a DER certificate) is sent base64-encoded, with Encoding
+// "base64", rather than mangled by the JSON encoder.
+type Revealed struct {
+	Value    string `json:"value"`
+	Encoding string `json:"encoding,omitempty"`
+}
+
+func revealed(b []byte) Revealed {
+	if utf8.Valid(b) {
+		return Revealed{Value: string(b)}
+	}
+	return Revealed{Value: base64.StdEncoding.EncodeToString(b), Encoding: "base64"}
 }
 
 // handleReveal: GET /api/clusters/{c}/r/core/v1/secrets/{ns}/{name}/reveal?key=
@@ -161,5 +177,5 @@ func (a *API) handleReveal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.log.Info("secret value revealed", "cluster", c.Name(), "namespace", ns, "secret", name, "key", key)
-	writeJSON(w, http.StatusOK, map[string]string{"value": v})
+	writeJSON(w, http.StatusOK, revealed(v))
 }
