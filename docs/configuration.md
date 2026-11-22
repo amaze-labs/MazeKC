@@ -60,7 +60,7 @@ credentials inside the kubeconfig work, and so does a proxy URL.
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `KUBEMAZE_CONFIG` | no | `/etc/kubemaze/config.yaml` | path of the config file (the `-config` flag overrides it) |
-| `KUBEMAZE_PASSWORD_HASH` | yes | — | bcrypt hash of the sign-in password, from `kubemaze hash` |
+| `KUBEMAZE_PASSWORD_HASH` | yes | — | bcrypt hash of the sign-in password, from `kubemaze hash`; the server refuses to start when it is not a well-formed bcrypt hash (usually a `.env` value without single quotes, whose `$` signs were expanded) |
 | `KUBEMAZE_SESSION_KEY` | yes | — | base64 of at least 32 bytes: signs the session cookies (`openssl rand -base64 32`) |
 | `KUBEMAZE_SECURE_COOKIE` | no | secure | the exact value `false` drops the cookie's `Secure` attribute, for `http://localhost` trials; any other value, or none, keeps it |
 

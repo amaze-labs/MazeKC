@@ -70,3 +70,23 @@ func TestHashRefusesShortPassword(t *testing.T) {
 		t.Errorf("12 characters refused: %v", err)
 	}
 }
+
+func TestPasswordHashFromEnv(t *testing.T) {
+	t.Setenv("KUBEMAZE_PASSWORD_HASH", "")
+	if _, err := passwordHashFromEnv(); err == nil || !strings.Contains(err.Error(), "not set") {
+		t.Fatalf("unset: err = %v", err)
+	}
+	// An unquoted hash after Compose's interpolation: "$2a$12$abc…" → "a…".
+	t.Setenv("KUBEMAZE_PASSWORD_HASH", "a.ci.smoke.hash")
+	if _, err := passwordHashFromEnv(); err == nil || !strings.Contains(err.Error(), "not a bcrypt hash") || !strings.Contains(err.Error(), "quote it") {
+		t.Fatalf("mangled: err = %v", err)
+	}
+	good, err := hashPassword("twelve-chars")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBEMAZE_PASSWORD_HASH", good)
+	if h, err := passwordHashFromEnv(); err != nil || h != good {
+		t.Fatalf("valid: %q, %v", h, err)
+	}
+}

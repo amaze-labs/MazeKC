@@ -132,7 +132,10 @@ jobs:
       # with the example config, whose cluster is not there: the server must
       # still start and answer /healthz, and report the version baked in. A
       # mismatch between the build and the distroless runtime stage would only
-      # show up here. The SECURE_COOKIE flag only matters for the browser.
+      # show up here. The server refuses to start without a well-formed bcrypt
+      # hash: this one is of a throwaway string (ci-smoke-password-not-used)
+      # and the container never outlives the job. The SECURE_COOKIE flag only
+      # matters for the browser.
       - name: Smoke-test the image
         run: |
           set -eu
@@ -157,7 +160,7 @@ jobs:
           EOF
           docker run -d --name smoke -p 8080:8080 \
             -e KUBEMAZE_CONFIG=/etc/kubemaze/config.yaml \
-            -e KUBEMAZE_PASSWORD_HASH='$2a$12$ci.smoke.test.hash.is.not.a.real.one.......................' \
+            -e KUBEMAZE_PASSWORD_HASH='$2a$12$zHU1ANxLayFRsAMffyGGGudRRHkklGXFL6011DQfk4r5mSNGV1AN.' \
             -e KUBEMAZE_SESSION_KEY="$(head -c 32 /dev/urandom | base64)" \
             -v "$RUNNER_TEMP/config.yaml:/etc/kubemaze/config.yaml:ro" \
             -v "$RUNNER_TEMP/kubeconfig.yaml:/etc/kubemaze/kubeconfig.yaml:ro" \

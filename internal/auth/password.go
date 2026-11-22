@@ -31,6 +31,17 @@ func HashPasswordWithCost(password string, cost int) (string, error) {
 	return string(h), nil
 }
 
+// CheckHash reports whether hash is a bcrypt hash VerifyPassword can use.
+// The likeliest way to break one is a shell or Compose expanding its `$`
+// signs, which leaves a string that every login would fail against.
+func CheckHash(hash string) error {
+	// Every encoded bcrypt hash is 60 bytes; Cost alone accepts a cut one.
+	if _, err := bcrypt.Cost([]byte(hash)); err != nil || len(hash) != 60 {
+		return errors.New("not a bcrypt hash")
+	}
+	return nil
+}
+
 // VerifyPassword reports whether password matches the encoded hash. It is
 // constant-time with respect to the password and never panics on a bad hash.
 func VerifyPassword(hash, password string) bool {

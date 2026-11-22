@@ -38,3 +38,19 @@ func TestHashRejectsEmptyPassword(t *testing.T) {
 		t.Error("expected an error for an empty password")
 	}
 }
+
+func TestCheckHash(t *testing.T) {
+	h, err := HashPasswordWithCost("correct horse battery", bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckHash(h); err != nil {
+		t.Fatalf("valid hash refused: %v", err)
+	}
+	// What Compose leaves of an unquoted hash: every $x expanded to nothing.
+	for _, bad := range []string{"", "2a$12$", "$2a.ci.smoke.test", "hunter2", h[:len(h)-1]} {
+		if CheckHash(bad) == nil {
+			t.Errorf("CheckHash(%q) = nil, want an error", bad)
+		}
+	}
+}
