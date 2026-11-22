@@ -2,6 +2,7 @@
 import { Link } from 'react-router-dom'
 import { Check, WifiOff } from 'lucide-react'
 import type { AttentionItem } from '../lib/api'
+import { foldedNote } from '../lib/attention'
 import { age, ago } from '../lib/format'
 import { clusterPath, refPath } from '../lib/paths'
 import { useAttention } from '../lib/queries'
@@ -16,8 +17,8 @@ const whyOf = (it: AttentionItem) => (it.status.reason && it.status.reason !== i
 
 /**
  * Everything that needs a look, across clusters: the clusters that cannot
- * be reached first, then each cluster's objects, worst first, as the
- * server ranks them.
+ * be reached first, then each cluster's causes, worst first, as the server
+ * ranks them; a row carries the failing pods and Jobs folded under it.
  */
 export function Attention() {
   const q = useAttention()
@@ -32,7 +33,7 @@ export function Attention() {
       <TopBar />
       <h1 className="t-title mt-2">Attention</h1>
       <p className="t-sub mt-1">
-        {a ? `${a.items.length} ${a.items.length === 1 ? 'object' : 'objects'}` : '…'}
+        {a ? `${a.items.length} ${a.items.length === 1 ? 'issue' : 'issues'}` : '…'}
         {a && a.unreachable.length > 0 && <span className="text-bad"> · {a.unreachable.length} unreachable</span>}
         {' · '}
         {liveLabel(live, q.dataUpdatedAt)}
@@ -92,7 +93,7 @@ export function Attention() {
                     back="Attention"
                     name={it.ref.name}
                     status={it.status}
-                    sub={[it.ref.kind, it.ref.namespace, whyOf(it)].filter(Boolean).join(' · ')}
+                    sub={[it.ref.kind, it.ref.namespace, whyOf(it), foldedNote(it)].filter(Boolean).join(' · ')}
                     aside={it.since ? age(it.since) : undefined}
                   />
                 </li>
