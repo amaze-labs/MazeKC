@@ -78,9 +78,10 @@ func (a *API) handleList(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			continue
 		}
+		st := statusOf(c, obj, now)
 		out.Items = append(out.Items, Item{
-			Name: m.GetName(), Namespace: m.GetNamespace(), Status: status.Of(obj, now),
-			Created: rfc3339(m.GetCreationTimestamp().Time), Cells: status.Cells(obj, now), Hint: status.Hint(obj, now),
+			Name: m.GetName(), Namespace: m.GetNamespace(), Status: st,
+			Created: rfc3339(m.GetCreationTimestamp().Time), Cells: status.Cells(obj, now), Hint: status.HintFor(obj, st),
 		})
 	}
 	sort.Slice(out.Items, func(i, j int) bool {

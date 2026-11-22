@@ -39,7 +39,7 @@ type Unreachable struct {
 func issues(c *cluster.Cluster, now time.Time) []AttentionItem {
 	var out []AttentionItem
 	forEachCached(c, func(o cachedObject) {
-		st := status.Of(o.obj, now)
+		st := statusOf(c, o.obj, now)
 		if st.State != status.Bad && st.State != status.Warn {
 			return
 		}
