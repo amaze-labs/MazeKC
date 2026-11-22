@@ -3,6 +3,7 @@
 package status
 
 import (
+	"fmt"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -37,9 +38,13 @@ func deploymentStatus(d *appsv1.Deployment) Status {
 		return Status{State: Bad, Label: "Unavailable", Reason: progressing.Reason, Message: progressing.Message}
 	}
 	st := d.Status
-	rolling := st.ObservedGeneration < d.Generation || st.UpdatedReplicas < desired || st.Replicas > st.UpdatedReplicas
+	// A paused Deployment does not roll its replicas: its update is pending
+	// until it is resumed, not in progress.
+	paused := d.Spec.Paused
+	outdated := st.UpdatedReplicas < desired || st.Replicas > st.UpdatedReplicas
+	rolling := st.ObservedGeneration < d.Generation || (!paused && outdated)
 	if st.AvailableReplicas < desired {
-		if rolling || (progressing != nil && progressing.Status == corev1.ConditionTrue && progressing.Reason != "NewReplicaSetAvailable") {
+		if rolling || (!paused && progressing != nil && progressing.Status == corev1.ConditionTrue && progressing.Reason != "NewReplicaSetAvailable") {
 			return Status{State: Progress, Label: "Rolling out"}
 		}
 		s := Status{State: Bad, Label: "Unavailable"}
@@ -52,6 +57,9 @@ func deploymentStatus(d *appsv1.Deployment) Status {
 	}
 	if rolling {
 		return Status{State: Progress, Label: "Rolling out"}
+	}
+	if outdated {
+		return updatePending(fmt.Sprintf("Paused: %d of %d replicas updated", st.UpdatedReplicas, desired))
 	}
 	return Status{State: OK, Label: "Available"}
 }
@@ -73,8 +81,19 @@ func statefulSetStatus(s *appsv1.StatefulSet) Status {
 		return scaledToZero()
 	}
 	st := s.Status
-	revisionRolling := st.UpdateRevision != st.CurrentRevision && st.UpdatedReplicas < desired
-	if revisionRolling || st.ObservedGeneration < s.Generation {
+	outdated := st.UpdateRevision != st.CurrentRevision && st.UpdatedReplicas < desired
+	// The controller updates only the ordinals at or above the partition, and
+	// none with OnDelete: the rest of the update is pending, not in progress.
+	// (With either, currentRevision may never catch up: updatedReplicas tells.)
+	target, held := desired, ""
+	switch u := s.Spec.UpdateStrategy; {
+	case u.Type == appsv1.OnDeleteStatefulSetStrategyType:
+		target, held = 0, "OnDelete"
+	case u.RollingUpdate != nil && u.RollingUpdate.Partition != nil && *u.RollingUpdate.Partition > 0:
+		p := *u.RollingUpdate.Partition
+		target, held = max(desired-p, 0), fmt.Sprintf("Partition %d", p)
+	}
+	if (outdated && st.UpdatedReplicas < target) || st.ObservedGeneration < s.Generation {
 		return Status{State: Progress, Label: "Rolling out"}
 	}
 	if st.ReadyReplicas < desired {
@@ -83,7 +102,16 @@ func statefulSetStatus(s *appsv1.StatefulSet) Status {
 		}
 		return Status{State: Bad, Label: "Unavailable"}
 	}
+	if outdated {
+		return updatePending(fmt.Sprintf("%s: %d of %d replicas updated", held, st.UpdatedReplicas, desired))
+	}
 	return Status{State: OK, Label: "Ready"}
+}
+
+// updatePending is a healthy workload whose update the controller holds back
+// on purpose (paused, OnDelete, partition): it will not finish on its own.
+func updatePending(message string) Status {
+	return Status{State: Warn, Label: "Update pending", Message: message}
 }
 
 func daemonSetStatus(d *appsv1.DaemonSet) Status {
@@ -91,7 +119,10 @@ func daemonSetStatus(d *appsv1.DaemonSet) Status {
 	if st.DesiredNumberScheduled == 0 {
 		return Status{State: Unknown, Label: "No nodes"}
 	}
-	rolling := st.ObservedGeneration < d.Generation || st.UpdatedNumberScheduled < st.DesiredNumberScheduled
+	// With OnDelete the controller replaces no pod: the update is pending.
+	onDelete := d.Spec.UpdateStrategy.Type == appsv1.OnDeleteDaemonSetStrategyType
+	outdated := st.UpdatedNumberScheduled < st.DesiredNumberScheduled
+	rolling := st.ObservedGeneration < d.Generation || (!onDelete && outdated)
 	if st.NumberAvailable < st.DesiredNumberScheduled {
 		if rolling {
 			return Status{State: Progress, Label: "Rolling out"}
@@ -100,6 +131,9 @@ func daemonSetStatus(d *appsv1.DaemonSet) Status {
 	}
 	if rolling {
 		return Status{State: Progress, Label: "Rolling out"}
+	}
+	if outdated {
+		return updatePending(fmt.Sprintf("OnDelete: %d of %d pods updated", st.UpdatedNumberScheduled, st.DesiredNumberScheduled))
 	}
 	return Status{State: OK, Label: "Ready"}
 }

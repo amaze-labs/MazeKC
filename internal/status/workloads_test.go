@@ -165,3 +165,120 @@ func TestCronJobFailedGrace(t *testing.T) {
 	c.Status.LastScheduleTime = ptr(ago(3 * time.Minute))
 	expect(t, Of(c, testNow), Bad, "Last run failed")
 }
+
+// An update the controller holds back on purpose (paused Deployment, OnDelete,
+// a StatefulSet partition) is not a rollout: it never ends on its own, so a
+// replica that does not become ready is bad, and a healthy workload with old
+// replicas is warn "Update pending".
+
+func TestDeploymentPausedUpdatePending(t *testing.T) {
+	d := deploy(3, 3, 0, 3, 3)
+	d.Spec.Paused = true
+	s := Of(d, testNow)
+	expect(t, s, Warn, "Update pending")
+	if s.Message != "Paused: 0 of 3 replicas updated" {
+		t.Errorf("message = %q", s.Message)
+	}
+}
+
+func TestDeploymentPausedUnavailable(t *testing.T) {
+	d := deploy(3, 3, 0, 2, 2)
+	d.Spec.Paused = true
+	d.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing, Status: corev1.ConditionUnknown, Reason: "DeploymentPaused"}}
+	expect(t, Of(d, testNow), Bad, "Unavailable")
+}
+
+func TestDeploymentPausedUpToDate(t *testing.T) {
+	d := deploy(3, 3, 3, 3, 3)
+	d.Spec.Paused = true
+	expect(t, Of(d, testNow), OK, "Available")
+}
+
+func stsStrategy(s *appsv1.StatefulSet, typ appsv1.StatefulSetUpdateStrategyType, partition *int32) *appsv1.StatefulSet {
+	s.Spec.UpdateStrategy.Type = typ
+	if partition != nil {
+		s.Spec.UpdateStrategy.RollingUpdate = &appsv1.RollingUpdateStatefulSetStrategy{Partition: partition}
+	}
+	return s
+}
+
+func TestStatefulSetOnDeleteUpdatePending(t *testing.T) {
+	s := stsStrategy(sts(3, 3), appsv1.OnDeleteStatefulSetStrategyType, nil)
+	s.Status.UpdateRevision, s.Status.UpdatedReplicas = "r2", 1
+	st := Of(s, testNow)
+	expect(t, st, Warn, "Update pending")
+	if st.Message != "OnDelete: 1 of 3 replicas updated" {
+		t.Errorf("message = %q", st.Message)
+	}
+}
+
+func TestStatefulSetOnDeleteUnavailable(t *testing.T) {
+	s := stsStrategy(sts(3, 2), appsv1.OnDeleteStatefulSetStrategyType, nil)
+	s.Status.UpdateRevision, s.Status.UpdatedReplicas = "r2", 1
+	expect(t, Of(s, testNow), Bad, "Unavailable")
+}
+
+func TestStatefulSetOnDeleteAllUpdated(t *testing.T) {
+	// With OnDelete the controller never moves currentRevision forward.
+	s := stsStrategy(sts(3, 3), appsv1.OnDeleteStatefulSetStrategyType, nil)
+	s.Status.UpdateRevision = "r2"
+	expect(t, Of(s, testNow), OK, "Ready")
+}
+
+func TestStatefulSetPartitionRollingOut(t *testing.T) {
+	// Partition 1 of 3: ordinals 1 and 2 roll, ordinal 0 stays.
+	s := stsStrategy(sts(3, 3), appsv1.RollingUpdateStatefulSetStrategyType, ptr(int32(1)))
+	s.Status.UpdateRevision, s.Status.UpdatedReplicas = "r2", 1
+	expect(t, Of(s, testNow), Progress, "Rolling out")
+}
+
+func TestStatefulSetPartitionUpdatePending(t *testing.T) {
+	s := stsStrategy(sts(3, 3), appsv1.RollingUpdateStatefulSetStrategyType, ptr(int32(1)))
+	s.Status.UpdateRevision, s.Status.UpdatedReplicas = "r2", 2
+	st := Of(s, testNow)
+	expect(t, st, Warn, "Update pending")
+	if st.Message != "Partition 1: 2 of 3 replicas updated" {
+		t.Errorf("message = %q", st.Message)
+	}
+}
+
+func TestStatefulSetPartitionUnavailable(t *testing.T) {
+	s := stsStrategy(sts(3, 2), appsv1.RollingUpdateStatefulSetStrategyType, ptr(int32(1)))
+	s.Status.UpdateRevision, s.Status.UpdatedReplicas = "r2", 2
+	expect(t, Of(s, testNow), Bad, "Unavailable")
+}
+
+func TestStatefulSetPartitionAboveReplicas(t *testing.T) {
+	// A partition at or above the replica count holds every ordinal back.
+	s := stsStrategy(sts(3, 3), appsv1.RollingUpdateStatefulSetStrategyType, ptr(int32(5)))
+	s.Status.UpdateRevision, s.Status.UpdatedReplicas = "r2", 0
+	expect(t, Of(s, testNow), Warn, "Update pending")
+}
+
+func TestStatefulSetPartitionZeroIsARollout(t *testing.T) {
+	s := stsStrategy(sts(3, 3), appsv1.RollingUpdateStatefulSetStrategyType, ptr(int32(0)))
+	s.Status.UpdateRevision, s.Status.UpdatedReplicas = "r2", 2
+	expect(t, Of(s, testNow), Progress, "Rolling out")
+}
+
+func TestDaemonSetOnDeleteUpdatePending(t *testing.T) {
+	d := ds(3, 1, 3)
+	d.Spec.UpdateStrategy.Type = appsv1.OnDeleteDaemonSetStrategyType
+	s := Of(d, testNow)
+	expect(t, s, Warn, "Update pending")
+	if s.Message != "OnDelete: 1 of 3 pods updated" {
+		t.Errorf("message = %q", s.Message)
+	}
+}
+
+func TestDaemonSetOnDeleteUnavailable(t *testing.T) {
+	d := ds(3, 1, 2)
+	d.Spec.UpdateStrategy.Type = appsv1.OnDeleteDaemonSetStrategyType
+	expect(t, Of(d, testNow), Bad, "Unavailable")
+}
+
+func TestDaemonSetOnDeleteUpToDate(t *testing.T) {
+	d := ds(3, 3, 3)
+	d.Spec.UpdateStrategy.Type = appsv1.OnDeleteDaemonSetStrategyType
+	expect(t, Of(d, testNow), OK, "Ready")
+}
