@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { describe, expect, it } from 'vitest'
+import { categoryPath, clusterPath, listPath, refPath } from './paths'
+
+describe('paths', () => {
+  it('writes core for the JSON "" group and _ for cluster scope', () => {
+    expect(refPath('homelab', { group: '', version: 'v1', resource: 'pods', namespace: 'media', name: 'photo-ml-0' })).toBe(
+      '/c/homelab/r/core/v1/pods/media/photo-ml-0',
+    )
+    expect(refPath('homelab', { group: '', version: 'v1', resource: 'nodes', name: 'homelab-01' })).toBe(
+      '/c/homelab/r/core/v1/nodes/_/homelab-01',
+    )
+  })
+  it('keeps named groups and escapes what needs it', () => {
+    expect(listPath('edge pi', 'apps', 'v1', 'deployments')).toBe('/c/edge%20pi/r/apps/v1/deployments')
+    expect(listPath('homelab', '', 'v1', 'pods')).toBe('/c/homelab/r/core/v1/pods')
+    expect(listPath('homelab', 'core', 'v1', 'pods')).toBe('/c/homelab/r/core/v1/pods')
+  })
+  it('builds cluster and category paths', () => {
+    expect(clusterPath('homelab')).toBe('/c/homelab')
+    expect(categoryPath('homelab', 'workloads')).toBe('/c/homelab/k/workloads')
+  })
+})

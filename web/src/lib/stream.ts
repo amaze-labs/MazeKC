@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The live stream: /api/stream says what changed, never how; this turns each
+ * event into TanStack Query invalidations, and only active queries refetch.
+ *
+ * - `clusters` → the clusters list, attention, every overview, events.
+ * - `changed {cluster, group, version, resource, namespace}` → that
+ *   cluster's overview and kinds, the lists of that kind, and the details
+ *   in that namespace (their related objects and events live there).
+ *
+ * The EventSource is closed while the page is hidden or the device offline;
+ * on the way back it reopens and everything is invalidated, because events
+ * were missed. Its state is what the screens call "live": nothing else may.
+ */
+import { useSyncExternalStore } from 'react'
+import type { QueryClient, QueryKey } from '@tanstack/react-query'
+import { groupOf, network, session, type Changed } from './api'
+import { ago } from './format'
+
+/** Whether a `changed` event makes the query under `key` stale. Pure. */
+export function affectedBy(key: QueryKey, ch: Changed): boolean {
+  const [kind, cluster] = key
+  if (cluster !== ch.cluster) return false
+  switch (kind) {
+    case 'overview':
+    case 'kinds':
+      return true
+    case 'list': {
+      const [, , group, , resource, ns] = key as readonly unknown[]
+      if (groupOf(String(group)) !== ch.group || resource !== ch.resource) return false
+      return !ns || ns === ch.namespace || ch.namespace === ''
+    }
+    case 'detail': {
+      const ns = String(key[5] ?? '_')
+      const scope = ns === '_' ? '' : ns
+      return scope === ch.namespace
+    }
+    default:
+      return false
+  }
+}
+
+export type LiveState = 'connecting' | 'live' | 'offline'
+
+let state: LiveState = 'connecting'
+const listeners = new Set<() => void>()
+function setState(next: LiveState) {
+  if (state === next) return
+  state = next
+  for (const l of listeners) l()
+}
+
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  const off = network.subscribe(l)
+  return () => {
+    listeners.delete(l)
+    off()
+  }
+}
+const snapshot = (): LiveState => (network.down() || !navigator.onLine ? 'offline' : state)
+
+/** "live" only while the stream is open and the network answers. */
+export const useLive = (): LiveState => useSyncExternalStore(subscribe, snapshot)
+
+/**
+ * The word at the end of a summary line: only an open stream may say
+ * "live"; otherwise how old the data on screen is.
+ */
+export function liveLabel(live: LiveState, updatedAt: number, now: Date = new Date()): string {
+  if (live === 'live') return 'live'
+  const when = updatedAt ? ` · ${ago(new Date(updatedAt).toISOString(), now)}` : ''
+  return `${live}${when}`
+}
+
+const CLUSTER_WIDE: QueryKey[] = [['clusters'], ['attention'], ['overview'], ['events']]
+
+/**
+ * Starts following /api/stream for as long as the session lasts. Returns the
+ * function that stops it (called on logout and on unmount).
+ */
+export function startStream(qc: QueryClient): () => void {
+  let es: EventSource | null = null
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let backoff = 1000
+  let missed = false
+  let stopped = false
+
+  const invalidateAll = () => void qc.invalidateQueries()
+
+  const close = () => {
+    clearTimeout(retry)
+    es?.close()
+    es = null
+  }
+
+  const open = () => {
+    close()
+    if (stopped || document.hidden) return
+    if (!navigator.onLine) {
+      setState('offline')
+      return
+    }
+    setState('connecting')
+    const src = new EventSource('/api/stream')
+    es = src
+    src.onopen = () => {
+      backoff = 1000
+      setState('live')
+      if (missed) {
+        missed = false
+        invalidateAll()
+      }
+    }
+    src.addEventListener('clusters', () => {
+      for (const queryKey of CLUSTER_WIDE) void qc.invalidateQueries({ queryKey })
+    })
+    src.addEventListener('changed', (e) => {
+      let ch: Changed
+      try {
+        ch = JSON.parse((e as MessageEvent<string>).data) as Changed
+      } catch {
+        return
+      }
+      void qc.invalidateQueries({ predicate: (q) => affectedBy(q.queryKey, ch) })
+    })
+    src.onerror = () => {
+      missed = true
+      if (src.readyState === EventSource.CLOSED) {
+        // The browser gave up (a non-200, such as a dead session). Ask the
+        // session endpoint: a 401 there sends the app to /login.
+        setState(navigator.onLine ? 'connecting' : 'offline')
+        void session().catch(() => {})
+        retry = setTimeout(open, backoff)
+        backoff = Math.min(backoff * 2, 30_000)
+      } else {
+        // EventSource reconnects by itself; until it does this is not live.
+        setState(navigator.onLine ? 'connecting' : 'offline')
+      }
+    }
+  }
+
+  const onVisibility = () => {
+    if (document.hidden) {
+      close()
+      missed = true
+    } else {
+      open()
+      invalidateAll()
+    }
+  }
+  const onOffline = () => {
+    close()
+    missed = true
+    setState('offline')
+  }
+  const onOnline = () => {
+    open()
+    invalidateAll()
+  }
+
+  document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('offline', onOffline)
+  window.addEventListener('online', onOnline)
+  open()
+
+  return () => {
+    stopped = true
+    close()
+    setState('connecting')
+    document.removeEventListener('visibilitychange', onVisibility)
+    window.removeEventListener('offline', onOffline)
+    window.removeEventListener('online', onOnline)
+  }
+}

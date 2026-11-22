@@ -1,0 +1,311 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+@import 'tailwindcss';
+
+/* Dark is chosen by data-theme on <html> (lib/theme.ts), not by the media
+   query, so the user's choice wins over the system's. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+@theme static {
+  /* THE MAZE FAMILY, KUBEMAZE'S SHARE OF IT.
+
+     Every colour is a token with one name and two values: the light one
+     here (the theme the family leads with), the dark twin below under
+     data-theme='dark'. Components use the names only.
+
+       ground   the page, behind the cards
+       card     a card
+       band     the strip inside a card: a header, a footer note
+       raised   a row being pressed
+       rule     card borders and hairlines between rows
+       edge     the border of a control (a chip, a button, a segment)
+       text     names, values
+       muted    secondary facts
+       dim      labels, ages
+       ink      the selected segment and the primary button; on-ink is
+                what is written on it
+       track    a meter's empty part; fill its used part */
+  --color-ground: #eef0f3;
+  --color-card: #ffffff;
+  --color-band: #f6f7f9;
+  --color-raised: #eef0f3;
+  --color-rule: #e1e5ea;
+  --color-edge: #d3d8de;
+  --color-text: #14171a;
+  --color-muted: #5b636b;
+  --color-dim: #6f767d;
+  --color-ink: #0c1118;
+  --color-on-ink: #ffffff;
+  --color-track: #e7eaee;
+  --color-fill: #3b4550;
+
+  /* The states. Each has a text colour that clears 4.5:1 on a card and on
+     its own soft ground; `on-status` is what a filled badge writes. Only
+     the grave state (bad) is ever filled. */
+  --color-ok: #0a7d5f;
+  --color-ok-soft: #e2f3ec;
+  --color-progress: #0b6aa6;
+  --color-progress-soft: #e1eff8;
+  --color-warn: #95560a;
+  --color-warn-soft: #fbf0dc;
+  --color-bad: #b4232f;
+  --color-bad-soft: #fbe8e9;
+  --color-bad-edge: #eab3b8;
+  --color-bad-rule: #f1c9cc;
+  --color-unknown: #4b5866;
+  --color-unknown-soft: #e7ebef;
+  --color-on-status: #ffffff;
+  /* Filled count tiles (Clusters summary): pending, completed. */
+  --color-warn-fill: #b8700f;
+  --color-done-fill: #5b636b;
+
+  /* KubeMaze's own colour: the logo and the current-tab marker, never a
+     status, so it never reads as one. */
+  --color-brand: #7b61ff;
+  --color-logo: #9b87ff;
+  --color-logo-tile: #0c1118;
+  /* The tile's edge: none on the light ground, a hairline on the dark one. */
+  --color-logo-edge: #0c1118;
+
+  --font-sans: 'Archivo Variable', 'Archivo', ui-sans-serif, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --radius-card: 14px;
+  --radius-control: 11px;
+  --radius-segment: 8px;
+  --radius-icon: 10px;
+  --radius-badge: 5px;
+}
+
+:root {
+  --shadow-card: 0 1px 2px rgb(20 23 26 / 0.04);
+  --ring-bad: 0 0 0 3px rgb(180 35 47 / 0.06);
+}
+
+/* THE DARK TWIN, from MazeCD's dark block and the logs render. */
+:root[data-theme='dark'] {
+  --color-ground: #0b0d10;
+  --color-card: #15181c;
+  --color-band: #1b1f24;
+  --color-raised: #1f242a;
+  --color-rule: #262b31;
+  --color-edge: #343a41;
+  --color-text: #e9e9e6;
+  --color-muted: #9aa1a8;
+  --color-dim: #80878e;
+  --color-ink: #e9e9e6;
+  --color-on-ink: #0b0d10;
+  --color-track: #262b31;
+  --color-fill: #9aa1a8;
+
+  --color-ok: #18be94;
+  --color-ok-soft: color-mix(in srgb, #18be94 16%, #15181c);
+  --color-progress: #0daeeb;
+  --color-progress-soft: color-mix(in srgb, #0daeeb 16%, #15181c);
+  --color-warn: #f4c030;
+  --color-warn-soft: color-mix(in srgb, #f4c030 14%, #15181c);
+  --color-bad: #e96d76;
+  --color-bad-soft: color-mix(in srgb, #e96d76 15%, #15181c);
+  --color-bad-edge: color-mix(in srgb, #e96d76 50%, #15181c);
+  --color-bad-rule: color-mix(in srgb, #e96d76 30%, #15181c);
+  --color-unknown: #b3bec6;
+  --color-unknown-soft: color-mix(in srgb, #b3bec6 14%, #15181c);
+  --color-on-status: #0b0d10;
+  --color-warn-fill: #f4c030;
+  --color-done-fill: #9aa1a8;
+
+  --color-brand: #9b87ff;
+  --color-logo-edge: #343a41;
+
+  --shadow-card: none;
+  --ring-bad: 0 0 0 3px rgb(233 109 118 / 0.08);
+}
+
+html {
+  color-scheme: light;
+  background: var(--color-ground);
+  overscroll-behavior-y: none;
+}
+html[data-theme='dark'] {
+  color-scheme: dark;
+}
+/* Before lib/theme.ts has run (a cold start), follow the system. */
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) {
+    color-scheme: dark;
+    background: #0b0d10;
+  }
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--color-ground);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+  -webkit-tap-highlight-color: transparent;
+}
+
+svg {
+  display: block;
+}
+
+/* In the base layer, so a field that draws its own focus can opt out. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+}
+
+.pt-safe {
+  padding-top: max(1rem, calc(env(safe-area-inset-top) + 16px));
+}
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* TYPE. Archivo for language, Plex Mono for machine facts. */
+
+/* The screen title. */
+.t-title {
+  font-size: 34px;
+  line-height: 1.05;
+  font-weight: 800;
+  font-stretch: 86%;
+  letter-spacing: -0.03em;
+}
+/* An object's name on its own screen. */
+.t-hero {
+  font-size: 32px;
+  line-height: 1.05;
+  font-weight: 800;
+  font-stretch: 86%;
+  letter-spacing: -0.03em;
+}
+/* A section heading. */
+.t-h2 {
+  font-size: 19px;
+  line-height: 1.2;
+  font-weight: 700;
+  font-stretch: 90%;
+  letter-spacing: -0.015em;
+}
+/* A name in a list or on a card. */
+.t-name {
+  font-weight: 650;
+  font-stretch: 90%;
+  letter-spacing: -0.01em;
+}
+.t-mono {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+/* The line of facts under a title: "3 clusters · 2 nodes · 22 pods · live". */
+.t-sub {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--color-muted);
+}
+/* The label over a value: mono, small, upper case, spaced. */
+.t-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-dim);
+}
+
+/* THE CARD. White on the grey ground, a hairline, soft corners. */
+.card {
+  background: var(--color-card);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+/* A card in trouble. */
+.card-bad {
+  border-color: var(--color-bad-edge);
+  box-shadow: var(--ring-bad);
+}
+/* The one-line why under a card in trouble. */
+.why {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--color-bad-soft);
+  border-top: 1px solid var(--color-bad-rule);
+  padding: 9px 14px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--color-bad);
+}
+
+/* A row or tile that responds to a tap. */
+.press {
+  transition: background-color 0.12s;
+}
+.press:active {
+  background-color: var(--color-raised);
+}
+@media (hover: hover) {
+  .press:hover {
+    background-color: var(--color-band);
+  }
+}
+
+/* The icon button of the top bar. */
+.ib {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-icon);
+  border: 1px solid var(--color-edge);
+  background: var(--color-card);
+  color: var(--color-text);
+  display: grid;
+  place-items: center;
+}
+
+/* The shape of what is coming, not a spinner. */
+.skel {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-track);
+  border-radius: 6px;
+}
+.skel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.35), transparent);
+  animation: shimmer 1.6s infinite;
+}
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+.spin {
+  animation: spin 1.4s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skel::after,
+  .spin {
+    animation: none;
+  }
+}
+/* The same line when the top issue is a warning, not a failure. */
+.why-warn {
+  background: var(--color-warn-soft);
+  border-top-color: color-mix(in srgb, var(--color-warn) 25%, var(--color-card));
+  color: var(--color-warn);
+}
