@@ -86,3 +86,36 @@ export function shortVersion(v: string | undefined): string {
   if (!v) return ''
   return v.replace(/^v/, '').replace(/[+-].*$/, '')
 }
+
+const QTY = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([a-zA-Z]*)$/
+
+const CPU_SUFFIX: Record<string, number> = { '': 1, m: 1e-3, u: 1e-6, n: 1e-9 }
+
+/** A Kubernetes cpu quantity (`500m`, `2`) in cores; null when there is none or it cannot be read. */
+export function parseCpu(v: string | undefined): number | null {
+  const m = v ? QTY.exec(v.trim()) : null
+  if (!m || !(m[2] in CPU_SUFFIX)) return null
+  return Number(m[1]) * CPU_SUFFIX[m[2]]
+}
+
+const BYTE_SUFFIX: Record<string, number> = {
+  '': 1,
+  k: 1e3,
+  K: 1e3,
+  M: 1e6,
+  G: 1e9,
+  T: 1e12,
+  P: 1e15,
+  Ki: 1024,
+  Mi: 1024 ** 2,
+  Gi: 1024 ** 3,
+  Ti: 1024 ** 4,
+  Pi: 1024 ** 5,
+}
+
+/** A Kubernetes memory quantity (`16Mi`, `1G`, `1000`) in bytes; null when there is none or it cannot be read. */
+export function parseBytes(v: string | undefined): number | null {
+  const m = v ? QTY.exec(v.trim()) : null
+  if (!m || !(m[2] in BYTE_SUFFIX)) return null
+  return Number(m[1]) * BYTE_SUFFIX[m[2]]
+}

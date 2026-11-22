@@ -30,3 +30,6 @@ export const DOT: Record<State, string> = {
   done: 'bg-unknown',
   unknown: 'bg-unknown',
 }
+
+/** The left stripe of a row that needs a look. */
+export const STRIPE: Partial<Record<State, string>> = { bad: 'bg-bad', warn: 'bg-warn' }
