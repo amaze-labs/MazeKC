@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
@@ -59,7 +60,7 @@ func (m *Manager) Start(ctx context.Context) {
 }
 
 // Clusters returns the clusters in configuration order.
-func (m *Manager) Clusters() []*Cluster { return m.clusters }
+func (m *Manager) Clusters() []*Cluster { return slices.Clone(m.clusters) }
 
 // Get returns the cluster with the given name.
 func (m *Manager) Get(name string) (*Cluster, bool) {

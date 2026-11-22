@@ -76,6 +76,19 @@ func newWidgetCluster(t *testing.T, objs ...runtime.Object) (*Cluster, *dynamicf
 	return newClusterForTest("homelab", kubefake.NewClientset(), dyn, disc), dyn
 }
 
+// startWidgetCluster is newWidgetCluster with a fake clock, started; it stops
+// when the test ends.
+func startWidgetCluster(t *testing.T, objs ...runtime.Object) (*Cluster, *dynamicfake.FakeDynamicClient, *clocktesting.FakePassiveClock) {
+	t.Helper()
+	c, dyn := newWidgetCluster(t, objs...)
+	clk := clocktesting.NewFakePassiveClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c.clock = clk
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	c.Start(ctx)
+	return c, dyn, clk
+}
+
 func TestBusDropsWhenFull(t *testing.T) {
 	b := NewBus()
 	ch, unsubscribe := b.Subscribe()
@@ -183,11 +196,8 @@ func TestTriageListSetsGVK(t *testing.T) {
 }
 
 func TestOnDemandLeaseReaped(t *testing.T) {
-	c, _ := newWidgetCluster(t, widget("edge", "w1"), widget("photo-ml", "w2"))
-	clk := clocktesting.NewFakePassiveClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	c.clock = clk
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	c, _, clk := startWidgetCluster(t, widget("edge", "w1"), widget("photo-ml", "w2"))
+	ctx := context.Background()
 
 	objs, live, err := c.List(ctx, widgetsGVR, "edge")
 	if err != nil || !live || len(objs) != 1 || objs[0].(*unstructured.Unstructured).GetName() != "w1" {
@@ -211,11 +221,8 @@ func TestOnDemandLeaseReaped(t *testing.T) {
 }
 
 func TestOnDemandLeaseRenewedByList(t *testing.T) {
-	c, _ := newWidgetCluster(t, widget("edge", "w1"))
-	clk := clocktesting.NewFakePassiveClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	c.clock = clk
+	c, _, clk := startWidgetCluster(t, widget("edge", "w1"))
 	ctx := context.Background()
-	defer c.ondemand.stopAll()
 
 	if _, _, err := c.List(ctx, widgetsGVR, ""); err != nil {
 		t.Fatal(err)
@@ -315,9 +322,8 @@ func forbidden(resource string) k8stesting.ReactionFunc {
 
 func TestForbiddenInformerMarksKind(t *testing.T) {
 	t.Run("on-demand", func(t *testing.T) {
-		c, dyn := newWidgetCluster(t, widget("edge", "w1"))
+		c, dyn, _ := startWidgetCluster(t, widget("edge", "w1"))
 		dyn.PrependReactor("list", "widgets", forbidden("widgets"))
-		defer c.ondemand.stopAll()
 		start := time.Now()
 		_, _, err := c.List(context.Background(), widgetsGVR, "")
 		if !errors.Is(err, ErrForbidden) {
@@ -424,12 +430,37 @@ func TestTriageChangesPublished(t *testing.T) {
 		select {
 		case ch := <-sub:
 			if ch.Summary {
-				sawSummary = true
+				sawSummary = sawPod // the pod's own summary follows its change
 			} else if ch.GVR == podsGVR && ch.Namespace == "photo-ml" && ch.Cluster == "homelab" {
 				sawPod = true
 			}
 		case <-deadline:
 			t.Fatalf("pod change %v, summary %v", sawPod, sawSummary)
+		}
+	}
+	// Events change without a summary change.
+	ev := &corev1.Event{ObjectMeta: metav1.ObjectMeta{Namespace: "photo-ml", Name: "trainer-0.1"}, Reason: "Pulled"}
+	if _, err := kube.CoreV1().Events("photo-ml").Create(ctx, ev, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	eventsGVR := schema.GroupVersionResource{Version: "v1", Resource: "events"}
+	var sawEvent bool
+	quiet := time.After(5 * time.Second)
+	for {
+		select {
+		case ch := <-sub:
+			if ch.Summary {
+				t.Fatal("an event change published a summary change")
+			}
+			if ch.GVR == eventsGVR && ch.Namespace == "photo-ml" && !sawEvent {
+				sawEvent = true
+				quiet = time.After(200 * time.Millisecond)
+			}
+		case <-quiet:
+			if !sawEvent {
+				t.Fatal("no events change published")
+			}
+			return
 		}
 	}
 }
@@ -529,6 +560,11 @@ current-context: other
 	if len(cs) != 2 || cs[0].Name() != "edge-pi" || cs[1].Name() != "cloud-arm" {
 		t.Fatalf("clusters not in config order")
 	}
+	cs[1] = nil
+	if m.Clusters()[1] == nil {
+		t.Fatal("Clusters() exposes the manager's slice")
+	}
+	cs = m.Clusters()
 	if cs[0].Context() != "edge-pi-viewer" || cs[1].Context() != "other" || cs[0].Color() != "#7b61ff" {
 		t.Fatalf("context/color: %q %q %q", cs[0].Context(), cs[1].Context(), cs[0].Color())
 	}

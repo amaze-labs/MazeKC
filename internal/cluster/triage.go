@@ -69,6 +69,8 @@ type Triage struct {
 	// resource version at the time: the kind stays forbidden until a list
 	// succeeds and moves it.
 	forbiddenAt map[schema.GroupVersionResource]string
+	// rv returns an informer's last synced resource version (replaced in tests).
+	rv func(schema.GroupVersionResource) string
 }
 
 func newTriage(c *Cluster) *Triage {
@@ -88,6 +90,7 @@ func newTriage(c *Cluster) *Triage {
 		cronJobs:     f.Batch().V1().CronJobs().Lister(),
 		forbiddenAt:  map[schema.GroupVersionResource]string{},
 	}
+	t.rv = func(gvr schema.GroupVersionResource) string { return t.informers[gvr].LastSyncResourceVersion() }
 	for _, k := range triageKinds {
 		gi, err := f.ForResource(k.gvr)
 		if err != nil {
@@ -96,15 +99,10 @@ func newTriage(c *Cluster) *Triage {
 		inf := gi.Informer()
 		gvr := k.gvr
 		// Both only fail once the informer has started; it has not.
-		_ = inf.SetWatchErrorHandler(func(_ *cache.Reflector, err error) {
-			if apierrors.IsForbidden(err) {
-				t.mu.Lock()
-				t.forbiddenAt[gvr] = inf.LastSyncResourceVersion()
-				t.mu.Unlock()
-			}
-			c.watchError(gvr, err)
-		})
-		_, _ = inf.AddEventHandler(c.changeHandlers(gvr, true))
+		_ = inf.SetWatchErrorHandler(func(_ *cache.Reflector, err error) { t.onWatchError(gvr, err) })
+		// The cluster summary does not depend on events: their changes are
+		// published without a summary change.
+		_, _ = inf.AddEventHandler(c.changeHandlers(gvr, gvr.Resource != "events"))
 		t.informers[gvr] = inf
 	}
 	return t
@@ -137,15 +135,42 @@ func (t *Triage) Jobs() batchlisters.JobLister { return t.jobs }
 // CronJobs lists cached CronJobs.
 func (t *Triage) CronJobs() batchlisters.CronJobLister { return t.cronJobs }
 
+// onWatchError records a 403 on a triage kind and hands every error on to
+// the cluster's handler (which logs a 403 once per episode).
+func (t *Triage) onWatchError(gvr schema.GroupVersionResource, err error) {
+	if apierrors.IsForbidden(err) {
+		rv := t.rv(gvr)
+		t.mu.Lock()
+		old, marked := t.forbiddenAt[gvr]
+		t.forbiddenAt[gvr] = rv
+		t.mu.Unlock()
+		if marked && old != rv {
+			// It recovered (a list succeeded) since the last 403: new episode.
+			t.c.clearWarned(gvr)
+		}
+	}
+	t.c.watchError(gvr, err)
+}
+
+// isForbidden reports whether the last list of a triage kind was refused. A
+// kind whose resource version moved since has recovered: its mark is cleared
+// and its next 403 will be logged again.
 func (t *Triage) isForbidden(gvr schema.GroupVersionResource) bool {
-	inf, ok := t.informers[gvr]
-	if !ok {
+	if _, ok := t.informers[gvr]; !ok {
 		return false
 	}
+	rv := t.rv(gvr)
 	t.mu.Lock()
-	rv, marked := t.forbiddenAt[gvr]
+	old, marked := t.forbiddenAt[gvr]
+	recovered := marked && old != rv
+	if recovered {
+		delete(t.forbiddenAt, gvr)
+	}
 	t.mu.Unlock()
-	return marked && inf.LastSyncResourceVersion() == rv
+	if recovered {
+		t.c.clearWarned(gvr)
+	}
+	return marked && !recovered
 }
 
 // allSynced reports whether every triage informer has synced or is forbidden
@@ -216,11 +241,11 @@ func (t *Triage) get(ctx context.Context, gvr schema.GroupVersionResource, names
 	if namespace != "" {
 		key = namespace + "/" + name
 	}
-	if it, ok, err := inf.GetIndexer().GetByKey(key); err == nil && ok {
-		return t.typed(gvr, it), nil
-	}
 	if t.isForbidden(gvr) {
 		return nil, t.c.forbiddenError(gvr, false)
+	}
+	if it, ok, err := inf.GetIndexer().GetByKey(key); err == nil && ok {
+		return t.typed(gvr, it), nil
 	}
 	if inf.HasSynced() {
 		return nil, apierrors.NewNotFound(gvr.GroupResource(), name)
