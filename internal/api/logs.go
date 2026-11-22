@@ -247,7 +247,8 @@ func splitTimestamp(line string) LogLine {
 
 // handleLogStream: GET /api/clusters/{c}/logs/{ns}/{pod}/stream?container=&tail=0
 // follows the log as SSE "line" events with {ts, text}; "end" when the log
-// ends; closed on client disconnect and, at the next heartbeat, once the
+// ends (EOF), closed without it when the read breaks; closed on client
+// disconnect and, at the next heartbeat, once the
 // session has ended. tail (default 0) replays that many earlier lines first.
 func (a *API) handleLogStream(w http.ResponseWriter, r *http.Request) {
 	t, ok := a.target(w, r)
@@ -291,6 +292,7 @@ func (a *API) followLog(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	}
 
 	lines := make(chan LogLine, 256)
+	var readErr error // why reading stopped
 	go func() {
 		defer close(lines)
 		br := bufio.NewReaderSize(rc, 32<<10)
@@ -304,6 +306,7 @@ func (a *API) followLog(ctx context.Context, w http.ResponseWriter, r *http.Requ
 				}
 			}
 			if err != nil {
+				readErr = err
 				return
 			}
 		}
@@ -316,8 +319,16 @@ func (a *API) followLog(ctx context.Context, w http.ResponseWriter, r *http.Requ
 			return
 		case l, open := <-lines:
 			if !open {
-				_ = s.send("event: end\ndata: {}\n\n")
-				_ = s.flush()
+				// readErr is set before lines is closed. Only the end of the
+				// log is "end"; a broken read (a reset, the API server going
+				// away) just closes the stream, which the PWA shows as broken
+				// off. The error is not sent: it could name the API server.
+				if errors.Is(readErr, io.EOF) {
+					_ = s.send("event: end\ndata: {}\n\n")
+					_ = s.flush()
+				} else if readErr != nil {
+					a.log.Debug("log follow broke off", "err", readErr.Error())
+				}
 				return
 			}
 			data, _ := json.Marshal(l)
