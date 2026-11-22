@@ -99,6 +99,31 @@ func TestReadLogStopsAtTheReadLimit(t *testing.T) {
 	}
 }
 
+func TestLogFollowEndOnlyAtEOF(t *testing.T) {
+	a, _ := fixture{}.start(t)
+	follow := func(r io.Reader) string {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/follow", nil)
+		a.followLog(req.Context(), rec, req, r)
+		return rec.Body.String()
+	}
+	body := follow(strings.NewReader("2026-11-22T10:00:00Z done\n"))
+	if !strings.Contains(body, "event: line\n") || !strings.Contains(body, "event: end\n") {
+		t.Fatalf("clean end: %q", body)
+	}
+	// A broken connection is not the container finishing: no "end", and
+	// nothing about the error (it could name the API server).
+	leak := errors.New("read tcp 10.42.0.7:51234->10.42.0.1:6443: connection reset by peer")
+	body = follow(io.MultiReader(strings.NewReader("2026-11-22T10:00:00Z serving\n"), iotest.ErrReader(leak)))
+	if !strings.Contains(body, "event: line\n") || strings.Contains(body, "event: end") || strings.Contains(body, "10.42.0.1") {
+		t.Fatalf("broken read: %q", body)
+	}
+	body = follow(iotest.ErrReader(io.ErrUnexpectedEOF))
+	if strings.Contains(body, "event: end") {
+		t.Fatalf("unexpected EOF reported as end: %q", body)
+	}
+}
+
 func TestLogStreamConnectTimeout(t *testing.T) {
 	old := logConnectTimeout
 	logConnectTimeout = 100 * time.Millisecond
