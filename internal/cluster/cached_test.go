@@ -55,8 +55,9 @@ func TestNewManagerForTestSharesBus(t *testing.T) {
 	a := NewForTest("homelab", "", kubefake.NewClientset(), nil, fakeDiscovery())
 	b := NewForTest("edge-pi", "", kubefake.NewClientset(), nil, fakeDiscovery())
 	m := NewManagerForTest(a, b)
-	ch, unsub := m.Bus().Subscribe()
-	defer unsub()
+	sub := m.Bus().Subscribe()
+	defer sub.Close()
+	ch := sub.C
 	b.publishSummary()
 	select {
 	case got := <-ch:

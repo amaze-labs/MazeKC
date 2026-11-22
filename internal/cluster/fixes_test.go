@@ -504,20 +504,20 @@ func waitChanges(t *testing.T, sub <-chan Change, d time.Duration, want ...Chang
 // sync is announced for every namespace of the kind, so the PWA refetches.
 func TestOnDemandSyncAnnounced(t *testing.T) {
 	c, _, _ := startWidgetCluster(t, widget("edge", "w1"))
-	sub, unsubscribe := c.bus.Subscribe()
-	defer unsubscribe()
+	sub := c.bus.Subscribe()
+	defer sub.Close()
 	if _, _, err := c.List(context.Background(), widgetsGVR, "edge"); err != nil {
 		t.Fatal(err)
 	}
-	waitChanges(t, sub, 5*time.Second, Change{Cluster: "homelab", GVR: widgetsGVR})
+	waitChanges(t, sub.C, 5*time.Second, Change{Cluster: "homelab", GVR: widgetsGVR})
 }
 
 // The triage set's first sync is announced per kind (for the lists), not
 // only as a summary change.
 func TestTriageSyncAnnouncedPerKind(t *testing.T) {
 	c := newClusterForTest("homelab", kubefake.NewClientset(), dynamicfake.NewSimpleDynamicClient(runtime.NewScheme()), fakeDiscovery())
-	sub, unsubscribe := c.bus.Subscribe()
-	defer unsubscribe()
+	sub := c.bus.Subscribe()
+	defer sub.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c.Start(ctx)
@@ -525,5 +525,5 @@ func TestTriageSyncAnnouncedPerKind(t *testing.T) {
 	for _, k := range triageKinds {
 		want = append(want, Change{Cluster: "homelab", GVR: k.gvr})
 	}
-	waitChanges(t, sub, 5*time.Second, want...)
+	waitChanges(t, sub.C, 5*time.Second, want...)
 }

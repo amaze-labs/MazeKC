@@ -92,7 +92,8 @@ func startWidgetCluster(t *testing.T, objs ...runtime.Object) (*Cluster, *dynami
 
 func TestBusDropsWhenFull(t *testing.T) {
 	b := NewBus()
-	ch, unsubscribe := b.Subscribe()
+	sub := b.Subscribe()
+	ch, unsubscribe := sub.C, sub.Close
 	done := make(chan struct{})
 	go func() {
 		for i := 0; i < 300; i++ {
@@ -113,6 +114,19 @@ func TestBusDropsWhenFull(t *testing.T) {
 	if n != subscriberBuffer {
 		t.Fatalf("received %d changes, want %d", n, subscriberBuffer)
 	}
+	// A dropped change is not covered by the next one (it may be another
+	// kind): the subscriber learns that it missed some, once.
+	if !sub.Overflowed() {
+		t.Fatal("drops not reported")
+	}
+	if sub.Overflowed() {
+		t.Fatal("overflow not cleared once reported")
+	}
+	b.Publish(Change{Cluster: "homelab", Summary: true})
+	if sub.Overflowed() {
+		t.Fatal("overflow reported with room in the buffer")
+	}
+	<-ch
 	unsubscribe()
 	unsubscribe()                                        // idempotent
 	b.Publish(Change{Cluster: "homelab", Summary: true}) // no panic after unsubscribe
@@ -380,7 +394,8 @@ func TestMetricsAbsent(t *testing.T) {
 func TestMetricsPresent(t *testing.T) {
 	c := newClusterForTest("homelab", kubefake.NewClientset(), dynamicfake.NewSimpleDynamicClient(runtime.NewScheme()),
 		fakeDiscovery(&metav1.APIResourceList{GroupVersion: "metrics.k8s.io/v1beta1", APIResources: lw("nodes", "pods")}))
-	sub, unsubscribe := c.bus.Subscribe()
+	subscription := c.bus.Subscribe()
+	sub, unsubscribe := subscription.C, subscription.Close
 	defer unsubscribe()
 	c.fetchRaw = func(_ context.Context, path string, q url.Values) ([]byte, error) {
 		switch {
@@ -422,7 +437,8 @@ func TestMetricsPresent(t *testing.T) {
 func TestTriageChangesPublished(t *testing.T) {
 	kube := kubefake.NewClientset()
 	c := newClusterForTest("homelab", kube, dynamicfake.NewSimpleDynamicClient(runtime.NewScheme()), fakeDiscovery())
-	sub, unsubscribe := c.bus.Subscribe()
+	subscription := c.bus.Subscribe()
+	sub, unsubscribe := subscription.C, subscription.Close
 	defer unsubscribe()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
