@@ -337,6 +337,12 @@ func refuseGet(f interface {
 func TestGetObjectNeedsOnlyList(t *testing.T) {
 	c, dyn, _ := startWidgetCluster(t, widget("edge", "w1"), widget("edge", "w2"), widget("lab", "w1"))
 	refuseGet(dyn)
+	// Keep the informer from syncing until the reads made before the sync
+	// are checked: the fake client lists instantly, so the informer could
+	// otherwise sync between acquire and the HasSynced check and serve w1
+	// from memory.
+	hold := make(chan struct{})
+	c.ondemand.hold = hold
 	var selectors []string
 	var mu sync.Mutex
 	dyn.PrependReactor("list", "widgets", func(a k8stesting.Action) (bool, runtime.Object, error) {
@@ -365,6 +371,7 @@ func TestGetObjectNeedsOnlyList(t *testing.T) {
 	if c.ondemand.get(widgetsGVR) == nil {
 		t.Fatal("GetObject started no informer")
 	}
+	close(hold)
 	eventually(t, 3*time.Second, "informer sync", func() bool { return c.ondemand.get(widgetsGVR).inf.HasSynced() })
 	if _, err := c.GetObject(ctx, widgetsGVR, "lab", "w1"); err != nil {
 		t.Fatalf("GetObject from the informer = %v", err)

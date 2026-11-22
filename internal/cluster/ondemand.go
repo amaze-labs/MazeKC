@@ -46,6 +46,9 @@ type onDemand struct {
 	m       map[schema.GroupVersionResource]*leased
 	started bool
 	closed  bool
+	// hold, when set (tests only), delays every informer's Run until it is
+	// closed: a test can then observe the reads made before the first sync.
+	hold chan struct{}
 }
 
 type leased struct {
@@ -132,7 +135,16 @@ func (o *onDemand) acquire(gvr schema.GroupVersionResource) *leased {
 	})
 	_, _ = inf.AddEventHandler(c.changeHandlers(gvr, false))
 	o.m[gvr] = l
-	go inf.Run(l.stop)
+	go func(hold <-chan struct{}) {
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-l.stop:
+				return
+			}
+		}
+		inf.Run(l.stop)
+	}(o.hold)
 	go c.announceSync(gvr, inf, l.stop)
 	return l
 }
