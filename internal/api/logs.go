@@ -250,7 +250,15 @@ func splitTimestamp(line string) LogLine {
 // ends (EOF), closed without it when the read breaks; closed on client
 // disconnect and, at the next heartbeat, once the
 // session has ended. tail (default 0) replays that many earlier lines first.
+// At most maxLogFollows are open at once; beyond that, 429.
 func (a *API) handleLogStream(w http.ResponseWriter, r *http.Request) {
+	select {
+	case a.follows <- struct{}{}:
+		defer func() { <-a.follows }()
+	default:
+		writeError(w, http.StatusTooManyRequests, "too many log streams open")
+		return
+	}
 	t, ok := a.target(w, r)
 	if !ok {
 		return
