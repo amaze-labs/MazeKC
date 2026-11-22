@@ -212,7 +212,9 @@ func routeKlog(log *slog.Logger) {
 	klog.SetSlogLogger(slog.New(demoteHandler{log.Handler()}))
 }
 
-// demoteHandler logs every record below slog.LevelError at debug level.
+// demoteHandler logs every record below slog.LevelError at debug level, and
+// strips URL userinfo from the message and the attributes: client-go errors
+// carry request URLs, and a kubeconfig server may hold user:password@.
 type demoteHandler struct{ slog.Handler }
 
 func (h demoteHandler) Enabled(ctx context.Context, l slog.Level) bool {
@@ -220,12 +222,41 @@ func (h demoteHandler) Enabled(ctx context.Context, l slog.Level) bool {
 }
 
 func (h demoteHandler) Handle(ctx context.Context, r slog.Record) error {
-	r.Level = demote(r.Level)
-	return h.Handler.Handle(ctx, r)
+	out := slog.NewRecord(r.Time, demote(r.Level), cluster.StripUserinfo(r.Message), r.PC)
+	r.Attrs(func(a slog.Attr) bool {
+		out.AddAttrs(cleanAttr(a))
+		return true
+	})
+	return h.Handler.Handle(ctx, out)
 }
 
 func (h demoteHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return demoteHandler{h.Handler.WithAttrs(attrs)}
+	clean := make([]slog.Attr, len(attrs))
+	for i, a := range attrs {
+		clean[i] = cleanAttr(a)
+	}
+	return demoteHandler{h.Handler.WithAttrs(clean)}
+}
+
+// cleanAttr strips URL userinfo from a's strings, groups included. Any other
+// value that may hold text (an error, a *url.URL, a struct) is logged as its
+// cleaned string; numbers, times and the like pass as they are.
+func cleanAttr(a slog.Attr) slog.Attr {
+	v := a.Value.Resolve()
+	switch v.Kind() {
+	case slog.KindString:
+		return slog.String(a.Key, cluster.StripUserinfo(v.String()))
+	case slog.KindAny:
+		return slog.String(a.Key, cluster.StripUserinfo(fmt.Sprint(v.Any())))
+	case slog.KindGroup:
+		group := v.Group()
+		clean := make([]slog.Attr, len(group))
+		for i, g := range group {
+			clean[i] = cleanAttr(g)
+		}
+		return slog.Attr{Key: a.Key, Value: slog.GroupValue(clean...)}
+	}
+	return slog.Attr{Key: a.Key, Value: v}
 }
 
 func (h demoteHandler) WithGroup(name string) slog.Handler {

@@ -377,6 +377,9 @@ const maxErrLen = 200
 
 var userinfoRE = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s"]+@`)
 
+// StripUserinfo removes the userinfo (user:password@) of every URL in s.
+func StripUserinfo(s string) string { return userinfoRE.ReplaceAllString(s, "$1") }
+
 // shortError renders err for a log line or a response: short, without a
 // request URL and without any URL userinfo.
 func shortError(err error) string {
@@ -399,7 +402,7 @@ func shortError(err error) string {
 	case apierrors.IsForbidden(err):
 		return "forbidden"
 	}
-	msg := strings.TrimSpace(userinfoRE.ReplaceAllString(err.Error(), "$1"))
+	msg := strings.TrimSpace(StripUserinfo(err.Error()))
 	if len(msg) > maxErrLen {
 		msg = strings.ToValidUTF8(msg[:maxErrLen-3], "") + "..."
 	}
