@@ -33,9 +33,9 @@ concurrency:
   group: release-main
   cancel-in-progress: false
 
+# Read-only by default; each job that writes asks for exactly what it needs.
 permissions:
-  contents: write   # push the tag, create the GitHub Release
-  packages: write   # push to ghcr.io
+  contents: read
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
@@ -48,6 +48,9 @@ jobs:
   version:
     name: Compute version
     needs: verify
+    # A manual run releases main only: any other branch would publish
+    # untested code as `latest`. Every later job depends on this one.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.next.outputs.version }}
@@ -109,6 +112,9 @@ jobs:
     needs: version
     if: needs.version.outputs.skip != 'true' && needs.version.outputs.rebuild == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write   # push to ghcr.io
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
@@ -168,6 +174,8 @@ jobs:
       (needs.build.result == 'success' ||
        (needs.build.result == 'skipped' && needs.version.outputs.rebuild == 'false'))
     runs-on: ubuntu-latest
+    permissions:
+      packages: write   # tag the image on ghcr.io
     env:
       VERSION: ${{ needs.version.outputs.version }}
       PREV: ${{ needs.version.outputs.previous }}
@@ -227,6 +235,8 @@ jobs:
       !cancelled() && needs.version.outputs.skip != 'true' &&
       needs.publish.result == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # push the tag, create the GitHub Release
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
