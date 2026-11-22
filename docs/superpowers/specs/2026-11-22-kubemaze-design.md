@@ -30,7 +30,7 @@ A self-hosted, **mobile-first PWA to watch several Kubernetes clusters from one 
 - B. Pure proxy: simplest, but the aggregated screens would list every pod of every cluster on each open, slow over remote links, and the Attention badge could not update itself.
 - C. Cache everything: uniform and instant, but RAM grows with ConfigMaps, Secrets and CRDs of every cluster and keeps every Secret in memory.
 
-## Decided by Marco
+## Decided by the maintainer
 - Public project eventually; private repo `amaze-labs/KubeMaze` for now, commits straight to `main`, no push until told.
 - Central backend holding the kubeconfigs, written in Go, small image.
 - Secrets: keys and sizes only; values can be revealed one at a time **only** when the config enables it (`secrets.revealValues`, off by default).
