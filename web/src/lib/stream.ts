@@ -6,9 +6,11 @@
  * - `clusters` → the clusters list, attention, every overview, events.
  * - `changed {cluster, group, version, resource, namespace}` → that
  *   cluster's overview and kinds, the lists of that kind, the details in
- *   that namespace (their related objects and events live there); the
- *   events lists for a change to events; attention and the clusters list
- *   for a change to a triage kind.
+ *   that namespace (their related objects live there); the events lists for
+ *   a change to events; attention and the clusters list for a change to a
+ *   triage kind. A change to events refreshes a detail only while its
+ *   Events tab is open (watchDetailEvents): events change all the time in a
+ *   busy namespace, and every other tab would refetch for nothing.
  *
  * The EventSource is closed while the page is hidden or the device offline;
  * on the way back it reopens and, once it is open again, everything is
@@ -24,8 +26,11 @@ import { ago } from './format'
 const TRIAGE = new Set(['/pods', '/nodes', 'apps/deployments', 'apps/statefulsets', 'apps/daemonsets', 'batch/jobs', 'batch/cronjobs'])
 const isEvents = (ch: Changed) => ch.resource === 'events' && (ch.group === '' || ch.group === 'events.k8s.io')
 
-/** Whether a `changed` event makes the query under `key` stale. Pure. */
-export function affectedBy(key: QueryKey, ch: Changed): boolean {
+/**
+ * Whether a `changed` event makes the query under `key` stale. Pure.
+ * `eventsShown` says the query is a detail whose Events tab is open.
+ */
+export function affectedBy(key: QueryKey, ch: Changed, eventsShown = false): boolean {
   const [kind, cluster] = key
   switch (kind) {
     case 'attention':
@@ -48,12 +53,38 @@ export function affectedBy(key: QueryKey, ch: Changed): boolean {
     case 'detail': {
       const ns = String(key[5] ?? '_')
       const scope = ns === '_' ? '' : ns
+      // A cluster-scoped object's events (a node's) live in any namespace.
+      if (isEvents(ch)) return eventsShown && (scope === '' || scope === ch.namespace)
       return scope === ch.namespace
     }
     default:
       return false
   }
 }
+
+/** The detail queries whose Events tab is open, by key, with how many screens show it. */
+const eventsTabs = new Map<string, number>()
+const keyId = (key: QueryKey) => JSON.stringify(key)
+
+/**
+ * Marks the detail under `key` as showing its events: changes to events
+ * then refresh it. Returns the function that unmarks it.
+ */
+export function watchDetailEvents(key: QueryKey): () => void {
+  const id = keyId(key)
+  eventsTabs.set(id, (eventsTabs.get(id) ?? 0) + 1)
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    const n = (eventsTabs.get(id) ?? 1) - 1
+    if (n > 0) eventsTabs.set(id, n)
+    else eventsTabs.delete(id)
+  }
+}
+
+/** Whether the detail under `key` has its Events tab open somewhere. */
+export const eventsShown = (key: QueryKey) => eventsTabs.has(keyId(key))
 
 export type LiveState = 'connecting' | 'live' | 'offline'
 
@@ -137,7 +168,7 @@ export function startStream(qc: QueryClient): () => void {
       } catch {
         return
       }
-      void qc.invalidateQueries({ predicate: (q) => affectedBy(q.queryKey, ch) })
+      void qc.invalidateQueries({ predicate: (q) => affectedBy(q.queryKey, ch, eventsShown(q.queryKey)) })
     })
     src.onerror = () => {
       missed = true

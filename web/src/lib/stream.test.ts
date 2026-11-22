@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { QueryClient } from '@tanstack/react-query'
 import { keys } from './queries'
-import { affectedBy, liveLabel, startStream } from './stream'
+import { affectedBy, eventsShown, liveLabel, startStream, watchDetailEvents } from './stream'
 
 const pods = { cluster: 'homelab', group: '', version: 'v1', resource: 'pods', namespace: 'media' }
 const deploys = { cluster: 'homelab', group: 'apps', version: 'v1', resource: 'deployments', namespace: 'media' }
@@ -30,7 +30,30 @@ describe('affectedBy', () => {
     expect(affectedBy(keys.list('homelab', '', 'v1', 'pods', '', 'photo'), pods)).toBe(true)
     expect(affectedBy(keys.list('homelab', '', 'v1', 'pods', 'search', 'photo'), pods)).toBe(false)
   })
-  it('refreshes a detail on any change in its namespace (its related objects and events live there)', () => {
+  it('refreshes a detail on a change to events only while its Events tab is open', () => {
+    const ev = { cluster: 'homelab', group: '', version: 'v1', resource: 'events', namespace: 'media' }
+    const pod = keys.detail('homelab', '', 'v1', 'pods', 'media', 'photo-ml-0')
+    expect(affectedBy(pod, ev)).toBe(false)
+    expect(affectedBy(pod, ev, true)).toBe(true)
+    expect(affectedBy(pod, { ...ev, namespace: 'search' }, true)).toBe(false)
+    // A node's events are recorded in some namespace, never in its (none).
+    const node = keys.detail('homelab', '', 'v1', 'nodes', '_', 'homelab-01')
+    expect(affectedBy(node, { ...ev, namespace: 'default' })).toBe(false)
+    expect(affectedBy(node, { ...ev, namespace: 'default' }, true)).toBe(true)
+  })
+  it('tracks which details show their events', () => {
+    const key = keys.detail('homelab', '', 'v1', 'pods', 'media', 'photo-ml-0')
+    expect(eventsShown(key)).toBe(false)
+    const a = watchDetailEvents(key)
+    const b = watchDetailEvents(key) // the same object in two panes
+    expect(eventsShown(key)).toBe(true)
+    a()
+    a() // idempotent
+    expect(eventsShown(key)).toBe(true)
+    b()
+    expect(eventsShown(key)).toBe(false)
+  })
+  it('refreshes a detail on any change in its namespace (its related objects live there)', () => {
     expect(affectedBy(keys.detail('homelab', 'apps', 'v1', 'deployments', 'media', 'photo-ml'), pods)).toBe(true)
     expect(affectedBy(keys.detail('homelab', 'apps', 'v1', 'deployments', 'search', 'x'), pods)).toBe(false)
     expect(affectedBy(keys.detail('homelab', '', 'v1', 'nodes', '_', 'homelab-01'), nodes)).toBe(true)
@@ -177,5 +200,19 @@ describe('startStream', () => {
     expect(predicate({ queryKey: keys.attention() })).toBe(true)
     expect(predicate({ queryKey: keys.list('homelab', '', 'v1', 'pods', '') })).toBe(true)
     expect(predicate({ queryKey: keys.search('x') })).toBe(false)
+  })
+
+  it('does not refetch an open detail on every new event unless its Events tab shows them', () => {
+    FakeES.all[0].open()
+    const ev = { cluster: 'homelab', group: '', version: 'v1', resource: 'events', namespace: 'media' }
+    const detail = keys.detail('homelab', '', 'v1', 'pods', 'media', 'photo-ml-0')
+    FakeES.all[0].listeners.get('changed')!({ data: JSON.stringify(ev) })
+    const { predicate } = invalidate.mock.calls[0][0] as { predicate: (q: { queryKey: readonly unknown[] }) => boolean }
+    expect(predicate({ queryKey: detail })).toBe(false)
+    expect(predicate({ queryKey: keys.events('homelab', 'all') })).toBe(true)
+    const off = watchDetailEvents(detail)
+    expect(predicate({ queryKey: detail })).toBe(true)
+    off()
+    expect(predicate({ queryKey: detail })).toBe(false)
   })
 })
