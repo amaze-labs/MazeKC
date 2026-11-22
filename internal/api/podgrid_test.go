@@ -145,3 +145,25 @@ func TestPodGridUnreachable(t *testing.T) {
 		t.Fatalf("counts = %+v", g.Counts)
 	}
 }
+
+func TestListPodsByNode(t *testing.T) {
+	a, _ := fixture{}.start(t)
+	type list struct {
+		Items []struct {
+			Name string `json:"name"`
+		} `json:"items"`
+		Total int `json:"total"`
+	}
+	var on list
+	get(t, a, "/api/clusters/homelab/r/core/v1/pods?node=worker-01", 200, &on)
+	if on.Total != 2 || len(on.Items) != 2 {
+		t.Fatalf("node=worker-01: %+v", on)
+	}
+	var none list
+	get(t, a, "/api/clusters/homelab/r/core/v1/pods?node=_", 200, &none)
+	if none.Total != 1 || none.Items[0].Name != "indexer-0" {
+		t.Fatalf("node=_: %+v", none)
+	}
+	get(t, a, "/api/clusters/homelab/r/core/v1/pods?node=Bad_Name", 400, nil)
+	get(t, a, "/api/clusters/homelab/r/core/v1/services?node=worker-01", 400, nil)
+}
