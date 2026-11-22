@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, Download, RefreshCw, Search as SearchIcon, TriangleAlert, WrapText } from 'lucide-react'
 import type { Container, LogLine } from '../lib/api'
 import { ApiError, getLogs, logStreamURL } from '../lib/api'
-import { clock, filterLines, levelCounts, logsText, runLength } from '../lib/logs'
+import { NOTHING_FOLLOWED, appendLines, clock, filterLines, levelCounts, logsText, numbered, runLength, type Followed } from '../lib/logs'
 import { Empty } from '../components/Empty'
 import { LogView } from '../components/LogView'
 import { Segmented } from '../components/Segmented'
@@ -38,26 +38,25 @@ function usePageVisible(): boolean {
  * it stops and says so.
  */
 function useFollow(on: boolean, url: string) {
-  const [lines, setLines] = useState<LogLine[]>([])
+  const [log, setLog] = useState<Followed>(NOTHING_FOLLOWED)
   const [state, setState] = useState<'idle' | 'open' | 'ended' | 'broken'>('idle')
   const visible = usePageVisible()
   useEffect(() => {
     if (!on || !visible) return
     const es = new EventSource(url)
     es.onopen = () => {
-      setLines([])
+      setLog(NOTHING_FOLLOWED)
       setState('open')
     }
     let buf: LogLine[] = []
     let timer: ReturnType<typeof setTimeout> | undefined
     const flush = () => {
       timer = undefined
-      const add = buf
+      // Numbered once here, so each line keeps its key and its level after
+      // older lines are dropped: a flush renders and counts the new lines only.
+      const add = numbered(buf)
       buf = []
-      setLines((prev) => {
-        const next = prev.concat(add)
-        return next.length > KEEP ? next.slice(next.length - KEEP) : next
-      })
+      setLog((prev) => appendLines(prev, add, KEEP))
     }
     es.addEventListener('line', (e) => {
       try {
@@ -82,7 +81,7 @@ function useFollow(on: boolean, url: string) {
       if (timer) clearTimeout(timer)
     }
   }, [on, visible, url])
-  return { lines, state }
+  return { lines: log.lines, counts: log.counts, state }
 }
 
 /** A pod's logs: container, current or previous run, follow, filter, download. */
@@ -98,7 +97,7 @@ export function Logs({ cluster, namespace, pod, containers }: { cluster: string;
 
   const snap = useQuery({
     queryKey: ['logs', cluster, namespace, pod, container, previous],
-    queryFn: ({ signal }) => getLogs(cluster, namespace, pod, { container, previous, tail: TAIL }, signal),
+    queryFn: ({ signal }) => getLogs(cluster, namespace, pod, { container, previous, tail: TAIL }, signal).then((r) => ({ ...r, lines: numbered(r.lines) })),
     enabled: !following && !!container,
     staleTime: 0,
     gcTime: 60_000,
@@ -109,7 +108,9 @@ export function Logs({ cluster, namespace, pod, containers }: { cluster: string;
 
   const all = useMemo(() => (following ? stream.lines : (snap.data?.lines ?? [])), [following, stream.lines, snap.data])
   const lines = useMemo(() => filterLines(all, filter), [all, filter])
-  const counts = useMemo(() => levelCounts(all), [all])
+  // Following, the counts are kept as lines come and go; a snapshot is counted once.
+  const snapCounts = useMemo(() => levelCounts(snap.data?.lines ?? []), [snap.data])
+  const counts = following ? stream.counts : snapCounts
 
   // Following sticks to the bottom while the bottom is in view.
   const end = useRef<HTMLDivElement>(null)

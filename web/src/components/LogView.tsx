@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { memo, type ReactNode } from 'react'
 import { Info } from 'lucide-react'
-import type { LogLine } from '../lib/api'
-import { clock, isNotice, logLevel, type Level } from '../lib/logs'
+import { clock, isNotice, type Level, type SeqLine } from '../lib/logs'
 
 const TAG: Record<Level, { label: string; cls: string }> = {
   info: { label: 'INFO', cls: 'text-progress' },
@@ -10,7 +9,7 @@ const TAG: Record<Level, { label: string; cls: string }> = {
   error: { label: 'ERR', cls: 'text-bad' },
 }
 
-const Line = memo(function Line({ l, wrap }: { l: LogLine; wrap: boolean }) {
+const Line = memo(function Line({ l, wrap }: { l: SeqLine; wrap: boolean }) {
   if (isNotice(l)) {
     // Not the container's output: the kubelet saying why it cannot serve it.
     return (
@@ -20,7 +19,7 @@ const Line = memo(function Line({ l, wrap }: { l: LogLine; wrap: boolean }) {
       </div>
     )
   }
-  const level = logLevel(l.text)
+  const level = l.level
   const tag = level ? TAG[level] : null
   return (
     <div className={`flex gap-3 px-3.5 ${level === 'error' ? 'bg-bad-soft' : ''}`}>
@@ -38,7 +37,7 @@ const Line = memo(function Line({ l, wrap }: { l: LogLine; wrap: boolean }) {
  * it), the text; error lines tinted. A line without a timestamp is a notice
  * from the kubelet and is said as one. `head` and `foot` frame the lines.
  */
-export function LogView({ lines, wrap, head, foot, empty }: { lines: LogLine[]; wrap: boolean; head?: ReactNode; foot?: ReactNode; empty?: ReactNode }) {
+export function LogView({ lines, wrap, head, foot, empty }: { lines: SeqLine[]; wrap: boolean; head?: ReactNode; foot?: ReactNode; empty?: ReactNode }) {
   // Notices are said in full above the lines, outside their sideways scroll
   // (the kubelet sends one instead of the lines, never among them).
   const notices = lines.filter(isNotice)
@@ -48,14 +47,14 @@ export function LogView({ lines, wrap, head, foot, empty }: { lines: LogLine[]; 
       {head}
       {notices.length > 0 && (
         <div className="t-mono pt-2 text-[11px] leading-[1.6]">
-          {notices.map((l, i) => (
-            <Line key={i} l={l} wrap />
+          {notices.map((l) => (
+            <Line key={l.seq} l={l} wrap />
           ))}
         </div>
       )}
       {(output.length > 0 || notices.length === 0) && (
         <div className={`t-mono py-2 text-[11px] leading-[1.75] ${wrap ? '' : 'overflow-x-auto'}`}>
-          <div className={wrap ? '' : 'w-max min-w-full'}>{output.length === 0 ? empty : output.map((l, i) => <Line key={i} l={l} wrap={wrap} />)}</div>
+          <div className={wrap ? '' : 'w-max min-w-full'}>{output.length === 0 ? empty : output.map((l) => <Line key={l.seq} l={l} wrap={wrap} />)}</div>
         </div>
       )}
       {foot}

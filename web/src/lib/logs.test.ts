@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { clock, filterLines, isNotice, levelCounts, logLevel, logsText, runLength } from './logs'
+import { NOTHING_FOLLOWED, appendLines, clock, filterLines, isNotice, levelCounts, logLevel, logsText, numbered, runLength } from './logs'
 
 describe('logLevel', () => {
   it('reads a level written as a word', () => {
@@ -53,6 +53,54 @@ describe('levelCounts', () => {
       { ts: '', text: 'ERROR unable to retrieve container logs' },
     ]
     expect(levelCounts(lines)).toEqual({ errors: 1, warnings: 2 })
+    expect(levelCounts(numbered(lines))).toEqual({ errors: 1, warnings: 2 })
+  })
+})
+
+describe('numbered', () => {
+  it('gives every line a number higher than any before it, across calls', () => {
+    const a = numbered([
+      { ts: 't', text: 'INFO a' },
+      { ts: 't', text: 'b' },
+    ])
+    const b = numbered([{ ts: 't', text: 'c' }])
+    const seqs = [...a, ...b].map((l) => l.seq)
+    expect(seqs[1]).toBeGreaterThan(seqs[0])
+    expect(seqs[2]).toBeGreaterThan(seqs[1])
+  })
+  it('reads the level once, none for a notice', () => {
+    const [err, plain, notice] = numbered([
+      { ts: 't', text: 'ERROR boom' },
+      { ts: 't', text: 'hello' },
+      { ts: '', text: 'ERROR unable to retrieve container logs' },
+    ])
+    expect(err).toMatchObject({ ts: 't', text: 'ERROR boom', level: 'error' })
+    expect(plain.level).toBeNull()
+    expect(notice.level).toBeNull()
+  })
+})
+
+describe('appendLines', () => {
+  const ln = (text: string) => numbered([{ ts: 't', text }])[0]
+  it('appends and counts the new lines', () => {
+    const one = appendLines(NOTHING_FOLLOWED, [ln('ERROR a'), ln('WARN b')], 10)
+    const two = appendLines(one, [ln('INFO c'), ln('WARN d')], 10)
+    expect(two.lines.map((l) => l.text)).toEqual(['ERROR a', 'WARN b', 'INFO c', 'WARN d'])
+    expect(two.counts).toEqual({ errors: 1, warnings: 2 })
+  })
+  it('drops the oldest lines past the cap, with their counts, and keeps the numbers of the rest', () => {
+    const one = appendLines(NOTHING_FOLLOWED, [ln('ERROR a'), ln('WARN b'), ln('x')], 3)
+    const kept = one.lines.slice(1).map((l) => l.seq)
+    const two = appendLines(one, [ln('ERROR c')], 3)
+    expect(two.lines.map((l) => l.text)).toEqual(['WARN b', 'x', 'ERROR c'])
+    expect(two.lines.slice(0, 2).map((l) => l.seq)).toEqual(kept)
+    expect(two.counts).toEqual(levelCounts(two.lines))
+    const three = appendLines(two, [ln('a'), ln('b'), ln('c'), ln('d')], 3)
+    expect(three.lines.map((l) => l.text)).toEqual(['b', 'c', 'd'])
+    expect(three.counts).toEqual({ errors: 0, warnings: 0 })
+  })
+  it('returns the same log when nothing came', () => {
+    expect(appendLines(NOTHING_FOLLOWED, [], 3)).toBe(NOTHING_FOLLOWED)
   })
 })
 
