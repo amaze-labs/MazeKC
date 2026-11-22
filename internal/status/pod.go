@@ -45,6 +45,14 @@ func podStatus(p *corev1.Pod, now time.Time) Status {
 			}
 			return Status{State: Bad, Label: w.Reason, Reason: w.Reason, Message: w.Message}
 		}
+		// Between a crash and the kubelet's switch to CrashLoopBackOff the
+		// container sits in Terminated for as long as the back-off lasts; the
+		// pod is still Running and restarting, so it is failing, not "not ready".
+		if t := cs.State.Terminated; t != nil && t.ExitCode != 0 && p.Status.Phase == corev1.PodRunning {
+			label := orDefault(t.Reason, "Error")
+			return Status{State: Bad, Label: label, Reason: t.Reason,
+				Message: fmt.Sprintf("container %s exited with code %d", cs.Name, t.ExitCode)}
+		}
 	}
 
 	if p.Status.Phase == corev1.PodPending {

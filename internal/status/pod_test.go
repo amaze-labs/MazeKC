@@ -47,6 +47,24 @@ func TestPodOOMWaiting(t *testing.T) {
 	expect(t, Of(p, testNow), Bad, "OOMKilled")
 }
 
+func TestPodTerminatedBetweenRestarts(t *testing.T) {
+	p := pod(corev1.PodRunning, corev1.ContainerStatus{
+		Name: "app", RestartCount: 4,
+		State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", ExitCode: 137}},
+	})
+	expect(t, Of(p, testNow), Bad, "OOMKilled")
+	if h := Hint(p, testNow); h != "4 restarts" {
+		t.Errorf("hint = %q", h)
+	}
+	// A clean exit of one container of a Running pod is not a failure.
+	p = pod(corev1.PodRunning, corev1.ContainerStatus{
+		Name: "app", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Completed", ExitCode: 0}},
+	})
+	if s := Of(p, testNow); s.State == Bad {
+		t.Errorf("exit 0 flagged bad: %+v", s)
+	}
+}
+
 func TestPodImagePull(t *testing.T) {
 	for _, r := range []string{"ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError"} {
 		p := pod(corev1.PodPending, corev1.ContainerStatus{Name: "app", State: waiting(r)})
