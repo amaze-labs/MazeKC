@@ -62,6 +62,12 @@ func Load(path string) (*Config, error) {
 	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
+	// Anything after the first document would be ignored, unknown keys and
+	// all: refuse it.
+	var extra yaml.Node
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return nil, errors.New("parse config: the file must hold one YAML document; remove the extra '---' document")
+	}
 	if cfg.Listen == "" {
 		cfg.Listen = ":8080"
 	}

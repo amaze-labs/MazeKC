@@ -38,7 +38,9 @@ secrets:
 raw text) is replaced by that environment variable, so a path or a name can
 come from the environment. A reference to a variable that is **unset or empty**
 stops start-up and names every such variable; it is never read as an empty
-string. Validation reports every problem at once, not only the first.
+string. Validation reports every problem at once, not only the first. The
+file holds a single YAML document: a second one (after a `---` line) stops
+start-up rather than being ignored.
 
 | Key | Required | Default | Purpose |
 | --- | --- | --- | --- |
