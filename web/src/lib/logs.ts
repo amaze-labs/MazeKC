@@ -71,16 +71,67 @@ export function logLevel(text: string): Level | null {
  */
 export const isNotice = (l: LogLine) => l.ts === ''
 
-export function levelCounts(lines: readonly LogLine[]): { errors: number; warnings: number } {
+/** A line as the screen keeps it: a number that keys it for good, and its level, read once. */
+export interface SeqLine extends LogLine {
+  seq: number
+  /** null for a notice or a line that states no level. */
+  level: Level | null
+}
+
+let lastSeq = 0
+
+/**
+ * Numbers lines as they arrive, from the tail or the follow stream: every
+ * line gets a higher number than any numbered before it, so a line keeps
+ * its key when older ones are dropped from the front.
+ */
+export function numbered(lines: readonly LogLine[]): SeqLine[] {
+  return lines.map((l) => ({ ...l, seq: ++lastSeq, level: isNotice(l) ? null : logLevel(l.text) }))
+}
+
+export interface Counts {
+  errors: number
+  warnings: number
+}
+
+/** The error and warning lines; a line's level is read from it unless it was numbered. */
+export function levelCounts(lines: readonly (LogLine & { level?: Level | null })[]): Counts {
   let errors = 0
   let warnings = 0
   for (const l of lines) {
     if (isNotice(l)) continue
-    const lv = logLevel(l.text)
+    const lv = l.level !== undefined ? l.level : logLevel(l.text)
     if (lv === 'error') errors++
     else if (lv === 'warn') warnings++
   }
   return { errors, warnings }
+}
+
+/** A followed log: its last lines and their counts. */
+export interface Followed {
+  lines: SeqLine[]
+  counts: Counts
+}
+
+export const NOTHING_FOLLOWED: Followed = { lines: [], counts: { errors: 0, warnings: 0 } }
+
+/**
+ * `prev` with `add` at the end, keeping the last `keep` lines. The counts
+ * follow the lines added and the lines dropped only, never a rescan.
+ */
+export function appendLines(prev: Followed, add: readonly SeqLine[], keep: number): Followed {
+  if (add.length === 0) return prev
+  const all = prev.lines.concat(add)
+  const drop = Math.max(0, all.length - keep)
+  const plus = levelCounts(add)
+  const minus = drop ? levelCounts(all.slice(0, drop)) : { errors: 0, warnings: 0 }
+  return {
+    lines: drop ? all.slice(drop) : all,
+    counts: {
+      errors: prev.counts.errors + plus.errors - minus.errors,
+      warnings: prev.counts.warnings + plus.warnings - minus.warnings,
+    },
+  }
 }
 
 /** The lines containing `q`, ignoring case; all of them for a blank filter. */
