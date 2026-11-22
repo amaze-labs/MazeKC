@@ -3,7 +3,9 @@
  * The KubeMaze API, typed. Shapes follow the design spec and what the server
  * actually sends (see the Task 4 notes): JSON `group` is "" for the core
  * group while URLs say `core`; cluster-scoped objects have no namespace and
- * use `_` in URLs; unknown counts are null, never 0.
+ * use `_` in URLs; unknown counts are null, never 0. An optional field
+ * (`field?: T`) is left out when empty, never sent as null: only the fields
+ * typed `T | null` can be null (the server's json_test guards this).
  */
 
 export type State = 'ok' | 'progress' | 'warn' | 'bad' | 'done' | 'unknown'

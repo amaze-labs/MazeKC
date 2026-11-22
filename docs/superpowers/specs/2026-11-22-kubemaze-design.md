@@ -102,7 +102,7 @@ interface Status { state: State; label: string; reason?: string; message?: strin
 - PVC: `ok` Bound, `warn` Pending, `bad` Lost. PV similar. Service: `ok`, `warn` when a selector matches no ready endpoint (on detail only). Namespace: `progress` Terminating. Generic: Ready/Available condition True → ok, False → bad; phase mapping; else `unknown` with label `—`.
 
 ### API (JSON, all under `/api`, session required unless noted)
-Resource refs in URLs: `group` is `core` for the core group; cluster-scoped objects use namespace `_`.
+Resource refs in URLs: `group` is `core` for the core group; cluster-scoped objects use namespace `_`. In the JSON, an optional field (`field?: T`) is omitted when empty, never `null`; only fields typed `T | null` (summary `usage`, `Quantity.used`, category and kind counts) can be `null`.
 
 ```ts
 interface ResourceRef { group: string; version: string; resource: string; kind: string; namespace?: string; name: string }
