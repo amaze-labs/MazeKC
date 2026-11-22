@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The KubeMaze API, typed. Shapes follow the design spec and what the server
+ * actually sends (see the Task 4 notes): JSON `group` is "" for the core
+ * group while URLs say `core`; cluster-scoped objects have no namespace and
+ * use `_` in URLs; unknown counts are null, never 0.
+ */
+
+export type State = 'ok' | 'progress' | 'warn' | 'bad' | 'done' | 'unknown'
+export interface Status {
+  state: State
+  label: string
+  reason?: string
+  message?: string
+}
+
+export interface ResourceRef {
+  group: string
+  version: string
+  resource: string
+  kind: string
+  namespace?: string
+  name: string
+}
+
+export interface Event {
+  cluster: string
+  type: 'Normal' | 'Warning'
+  reason: string
+  message: string
+  count: number
+  firstSeen: string
+  lastSeen: string
+  object: ResourceRef
+}
+
+/** cpu in cores, memory in bytes; used is null without metrics-server. */
+export interface Quantity {
+  used: number | null
+  allocatable: number
+  requested: number
+}
+
+export interface ClusterSummary {
+  name: string
+  color: string
+  context?: string
+  reachable: boolean
+  synced: boolean
+  error?: string
+  lastSeen?: string
+  latencyMs?: number
+  version?: string
+  distribution?: string
+  nodes: { total: number; ready: number }
+  pods: { total: number; running: number; pending: number; failing: number; completed: number }
+  namespaces: number
+  usage: { cpu: Quantity; memory: Quantity; pods: { used: number; allocatable: number } } | null
+  issues: number
+  topIssue?: { ref: ResourceRef; status: Status }
+}
+
+export interface ClusterNode {
+  name: string
+  roles: string[]
+  status: Status
+  cpu: Quantity
+  memory: Quantity
+  pods: number
+  podsAllocatable: number
+  version: string
+  info: string
+}
+
+export type CategoryId = 'workloads' | 'network' | 'config' | 'storage' | 'cluster' | 'custom'
+export interface Category {
+  id: CategoryId
+  count: number | null
+  failing: number | null
+  pending: number | null
+}
+
+export interface Overview {
+  cluster: ClusterSummary
+  nodes: ClusterNode[]
+  categories: Category[]
+  warnings: Event[]
+}
+
+export interface Kind {
+  group: string
+  version: string
+  resource: string
+  kind: string
+  namespaced: boolean
+  category: CategoryId
+  count: number | null
+  issues: number | null
+}
+
+export interface Column {
+  id: string
+  label: string
+}
+
+export interface Item {
+  name: string
+  namespace?: string
+  status: Status
+  created: string
+  cells: Record<string, string>
+  hint?: string
+}
+
+export interface ResourceList {
+  kind: string
+  namespaced: boolean
+  columns: Column[]
+  items: Item[]
+  live: boolean
+  forbidden?: boolean
+}
+
+export interface Fact {
+  label: string
+  value: string
+  ref?: ResourceRef
+}
+
+export interface Condition {
+  type: string
+  status: string
+  reason?: string
+  message?: string
+  good: boolean
+}
+
+export interface Container {
+  name: string
+  init: boolean
+  image: string
+  state: Status
+  ready: boolean
+  restarts: number
+  lastTermination?: { reason: string; exitCode: number; startedAt: string; finishedAt: string }
+  requests: { cpu?: string; memory?: string }
+  limits: { cpu?: string; memory?: string }
+}
+
+export interface Detail {
+  ref: ResourceRef
+  status: Status
+  created: string
+  object: Record<string, unknown>
+  facts: Fact[]
+  owners: ResourceRef[]
+  related: { rel: string; ref: ResourceRef; status?: Status }[]
+  containers?: Container[]
+  conditions: Condition[]
+  events: Event[]
+  secret?: { keys: { name: string; bytes: number }[]; revealable: boolean }
+  usage?: { container: string; cpu: number; memory: number }[]
+}
+
+export interface LogLine {
+  ts: string
+  text: string
+}
+export interface Logs {
+  lines: LogLine[]
+  truncated: boolean
+}
+
+export interface AttentionItem {
+  cluster: string
+  ref: ResourceRef
+  status: Status
+  since?: string
+}
+export interface Attention {
+  items: AttentionItem[]
+  /** lastSeen is "" when the cluster was never seen. */
+  unreachable: { cluster: string; error: string; lastSeen: string }[]
+}
+
+export interface SearchResult {
+  cluster: string
+  ref: ResourceRef
+  status: Status
+}
+
+/** The `changed` event of /api/stream; group "" is core, namespace "" is cluster scope. */
+export interface Changed {
+  cluster: string
+  group: string
+  version: string
+  resource: string
+  namespace: string
+}
+
+// ---------------------------------------------------------------- transport
+
+export class ApiError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+/**
+ * The server marks its own session rejections with this header, so a 401
+ * from anything else can never look like a dead session.
+ */
+export const AUTH_HEADER = 'X-KubeMaze-Auth'
+
+let onUnauthenticated: () => void = () => {}
+/** Registered by the auth provider so a dead session lands on /login. */
+export function setUnauthenticatedHandler(fn: () => void) {
+  onUnauthenticated = fn
+}
+
+/** Set when the network itself failed, cleared by the next answer. */
+let networkDown = false
+const netListeners = new Set<() => void>()
+function setNetworkDown(v: boolean) {
+  if (networkDown === v) return
+  networkDown = v
+  for (const l of netListeners) l()
+}
+export const network = {
+  down: () => networkDown,
+  subscribe: (l: () => void) => {
+    netListeners.add(l)
+    return () => {
+      netListeners.delete(l)
+    }
+  },
+}
+
+async function errorText(res: Response): Promise<string> {
+  const text = await res.text()
+  try {
+    const body = JSON.parse(text) as { error?: string }
+    return body.error ?? text
+  } catch {
+    return text.trim() || res.statusText
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(path, {
+      credentials: 'same-origin',
+      ...init,
+      headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
+    })
+  } catch (err) {
+    if ((err as Error).name !== 'AbortError') setNetworkDown(true)
+    throw err
+  }
+  setNetworkDown(false)
+  if (res.status === 401 && res.headers.get(AUTH_HEADER)) {
+    onUnauthenticated()
+    throw new ApiError(401, 'session expired')
+  }
+  if (!res.ok) throw new ApiError(res.status, await errorText(res))
+  if (res.status === 204) return undefined as T
+  return (await res.json()) as T
+}
+
+const get = <T>(path: string, signal?: AbortSignal) => request<T>(path, { signal })
+const enc = encodeURIComponent
+
+/** The URL segment for a group: `core` stands for the JSON "". */
+export const groupSeg = (group: string) => (group === '' ? 'core' : group)
+/** And back: `core` in a URL is the JSON "". */
+export const groupOf = (seg: string) => (seg === 'core' ? '' : seg)
+/** The URL segment for a namespace: `_` for cluster scope. */
+export const nsSeg = (ns: string | undefined) => (ns ? ns : '_')
+
+const clusterBase = (c: string) => `/api/clusters/${enc(c)}`
+const resBase = (c: string, g: string, v: string, r: string) =>
+  `${clusterBase(c)}/r/${enc(groupSeg(g))}/${enc(v)}/${enc(r)}`
+
+// ---------------------------------------------------------------- endpoints
+
+export const getClusters = (signal?: AbortSignal) =>
+  get<{ clusters: ClusterSummary[] }>('/api/clusters', signal).then((b) => b.clusters)
+
+export const getOverview = (cluster: string, signal?: AbortSignal) =>
+  get<Overview>(`${clusterBase(cluster)}/overview`, signal)
+
+export const getKinds = (cluster: string, signal?: AbortSignal) =>
+  get<{ kinds: Kind[] }>(`${clusterBase(cluster)}/kinds`, signal).then((b) => b.kinds)
+
+/** `namespace` empty or undefined = all namespaces. `group` may be "" or "core". */
+export const listResources = (
+  cluster: string,
+  group: string,
+  version: string,
+  resource: string,
+  namespace?: string,
+  signal?: AbortSignal,
+) => {
+  const q = namespace ? `?namespace=${enc(namespace)}` : ''
+  return get<ResourceList>(`${resBase(cluster, groupOf(group), version, resource)}${q}`, signal)
+}
+
+export const getObject = (cluster: string, ref: Pick<ResourceRef, 'group' | 'version' | 'resource' | 'namespace' | 'name'>, signal?: AbortSignal) =>
+  get<Detail>(`${resBase(cluster, groupOf(ref.group), ref.version, ref.resource)}/${enc(nsSeg(ref.namespace))}/${enc(ref.name)}`, signal)
+
+export interface LogOptions {
+  container?: string
+  previous?: boolean
+  tail?: number
+}
+const logQuery = (o: LogOptions) => {
+  const p = new URLSearchParams()
+  if (o.container) p.set('container', o.container)
+  if (o.previous) p.set('previous', '1')
+  if (o.tail !== undefined) p.set('tail', String(o.tail))
+  const s = p.toString()
+  return s ? `?${s}` : ''
+}
+
+export const getLogs = (cluster: string, namespace: string, pod: string, opts: LogOptions = {}, signal?: AbortSignal) =>
+  get<Logs>(`${clusterBase(cluster)}/logs/${enc(namespace)}/${enc(pod)}${logQuery(opts)}`, signal)
+
+/** The URL of the follow stream (SSE `line` {ts,text} and `end` {}), for an EventSource. */
+export const logStreamURL = (cluster: string, namespace: string, pod: string, container?: string, tail = 0) =>
+  `${clusterBase(cluster)}/logs/${enc(namespace)}/${enc(pod)}/stream${logQuery({ container, tail })}`
+
+/** One Secret value; never cached. 403 when the server does not allow it. */
+export const revealSecret = (cluster: string, namespace: string, name: string, key: string) =>
+  get<{ value: string }>(`${clusterBase(cluster)}/r/core/v1/secrets/${enc(namespace)}/${enc(name)}/reveal?key=${enc(key)}`).then(
+    (b) => b.value,
+  )
+
+export const getAttention = (signal?: AbortSignal) => get<Attention>('/api/attention', signal)
+
+export const getEvents = (opts: { cluster?: string; type?: 'Warning' | 'all' } = {}, signal?: AbortSignal) => {
+  const p = new URLSearchParams()
+  if (opts.cluster) p.set('cluster', opts.cluster)
+  if (opts.type) p.set('type', opts.type)
+  const s = p.toString()
+  return get<{ events: Event[] }>(`/api/events${s ? `?${s}` : ''}`, signal).then((b) => b.events)
+}
+
+export const search = (q: string, signal?: AbortSignal) =>
+  get<{ results: SearchResult[] }>(`/api/search?q=${enc(q)}`, signal).then((b) => b.results)
+
+export const login = (password: string) =>
+  request<void>('/api/login', { method: 'POST', body: JSON.stringify({ password }) })
+
+export const logout = () => request<void>('/api/logout', { method: 'POST' })
+
+/** Resolves true with a live session, false without one; throws on any other failure. */
+export const session = async (): Promise<boolean> => {
+  try {
+    await get<{ authenticated: boolean }>('/api/session')
+    return true
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) return false
+    throw err
+  }
+}
+
+export const getVersion = () => get<{ version: string }>('/api/version').then((b) => b.version)
+
+// The route helpers live in paths.ts; re-exported so callers of the API
+// find them next to the refs they take.
+export { categoryPath, clusterPath, listPath, refPath } from './paths'

@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Client routes. URLs always say `core` for the core group and `_` for a
+ * cluster-scoped object, the same convention as the API.
+ */
+import type { CategoryId, ResourceRef } from './api'
+
+const enc = encodeURIComponent
+const seg = (group: string) => (group === '' ? 'core' : group)
+
+export const clusterPath = (cluster: string) => `/c/${enc(cluster)}`
+
+export const categoryPath = (cluster: string, category: CategoryId | string) => `${clusterPath(cluster)}/k/${enc(category)}`
+
+/** `/c/:cluster/r/:group/:version/:resource`; group may be "" or "core". */
+export const listPath = (cluster: string, group: string, version: string, resource: string) =>
+  `${clusterPath(cluster)}/r/${enc(seg(group))}/${enc(version)}/${enc(resource)}`
+
+/** `/c/:cluster/r/:group/:version/:resource/:ns/:name`. */
+export const refPath = (cluster: string, ref: Pick<ResourceRef, 'group' | 'version' | 'resource' | 'namespace' | 'name'>) =>
+  `${listPath(cluster, ref.group, ref.version, ref.resource)}/${enc(ref.namespace || '_')}/${enc(ref.name)}`
