@@ -27,8 +27,8 @@ type Changed struct {
 // line every heartbeat keeps proxies from closing the connection; at a
 // heartbeat after the session has ended, the stream is closed instead.
 func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
-	changes, unsubscribe := a.m.Bus().Subscribe()
-	defer unsubscribe()
+	sub := a.m.Bus().Subscribe()
+	defer sub.Close()
 	a.streams.Add(1)
 	defer a.streams.Add(-1)
 
@@ -55,8 +55,14 @@ func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-ctx.Done():
 			return
-		case ch, open := <-changes:
+		case ch, open := <-sub.C:
 			if !open {
+				return
+			}
+			if sub.Overflowed() {
+				// Changes were dropped while this client fell behind, and
+				// what is pending is not the whole story. Closing makes the
+				// PWA reconnect, and a reconnect refetches everything.
 				return
 			}
 			addChange(ch, &clusters, pending)
