@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, Eye, EyeOff, KeyRound, Lock, TriangleAlert, WifiOff, X } from 'lucide-react'
-import type { Container, Detail } from '../lib/api'
+import type { Container, Detail, Revealed } from '../lib/api'
 import { ApiError, groupOf, revealSecret } from '../lib/api'
 import { ago } from '../lib/format'
 import { kindPlural } from '../lib/kinds'
@@ -311,19 +311,20 @@ function Events({ d }: { d: Detail }) {
 /**
  * A Secret's keys and sizes. Values stay on the server; when it allows it,
  * one value at a time is fetched on request, held only in this component's
- * state (never in the query cache), and dropped on hide or when leaving.
+ * state (never in the query cache), and dropped on Hide or when leaving. A
+ * value that is not text comes base64-encoded and is labelled so.
  */
 function SecretKeys({ d, cluster }: { d: Detail; cluster: string }) {
   const s = d.secret!
-  const [shown, setShown] = useState<{ key: string; value: string } | null>(null)
+  const [shown, setShown] = useState<({ key: string } & Revealed) | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const reveal = async (key: string) => {
     setBusy(key)
     setError(null)
     try {
-      const value = await revealSecret(cluster, d.ref.namespace ?? '', d.ref.name, key)
-      setShown({ key, value })
+      const r = await revealSecret(cluster, d.ref.namespace ?? '', d.ref.name, key)
+      setShown({ key, ...r })
     } catch (err) {
       setShown(null)
       setError(err instanceof ApiError && err.status === 403 ? 'The server does not allow revealing values.' : (err as Error).message)
@@ -365,7 +366,10 @@ function SecretKeys({ d, cluster }: { d: Detail; cluster: string }) {
                     ))}
                 </div>
                 {shown?.key === k.name && (
-                  <pre className="t-mono mt-2 max-h-60 overflow-auto rounded-[10px] border border-rule bg-band px-3 py-2 text-[12px] break-all whitespace-pre-wrap">{shown.value}</pre>
+                  <>
+                    {shown.encoding === 'base64' && <p className="t-label mt-2">binary value · base64</p>}
+                    <pre className="t-mono mt-2 max-h-60 overflow-auto rounded-[10px] border border-rule bg-band px-3 py-2 text-[12px] break-all whitespace-pre-wrap">{shown.value}</pre>
+                  </>
                 )}
               </li>
             ))}

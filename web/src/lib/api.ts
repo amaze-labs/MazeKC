@@ -353,11 +353,15 @@ export const getLogs = (cluster: string, namespace: string, pod: string, opts: L
 export const logStreamURL = (cluster: string, namespace: string, pod: string, container?: string, tail = 0) =>
   `${clusterBase(cluster)}/logs/${enc(namespace)}/${enc(pod)}/stream${logQuery({ container, tail })}`
 
+/** A revealed Secret value; a value that is not UTF-8 text comes base64-encoded. */
+export interface Revealed {
+  value: string
+  encoding?: 'base64'
+}
+
 /** One Secret value; never cached. 403 when the server does not allow it. */
 export const revealSecret = (cluster: string, namespace: string, name: string, key: string) =>
-  get<{ value: string }>(`${clusterBase(cluster)}/r/core/v1/secrets/${enc(namespace)}/${enc(name)}/reveal?key=${enc(key)}`).then(
-    (b) => b.value,
-  )
+  get<Revealed>(`${clusterBase(cluster)}/r/core/v1/secrets/${enc(namespace)}/${enc(name)}/reveal?key=${enc(key)}`)
 
 export const getAttention = (signal?: AbortSignal) => get<Attention>('/api/attention', signal)
 
