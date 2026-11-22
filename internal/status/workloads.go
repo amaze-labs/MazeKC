@@ -3,10 +3,15 @@
 package status
 
 import (
+	"time"
+
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 )
+
+// cronJobGrace is how long after a run starts it cannot yet count as failed.
+const cronJobGrace = 2 * time.Minute
 
 func desiredReplicas(r *int32) int32 {
 	if r == nil {
@@ -120,7 +125,7 @@ func jobStatus(j *batchv1.Job) Status {
 	return Status{State: Progress, Label: "Pending"}
 }
 
-func cronJobStatus(c *batchv1.CronJob) Status {
+func cronJobStatus(c *batchv1.CronJob, now time.Time) Status {
 	if c.Spec.Suspend != nil && *c.Spec.Suspend {
 		return Status{State: Unknown, Label: "Suspended"}
 	}
@@ -130,7 +135,8 @@ func cronJobStatus(c *batchv1.CronJob) Status {
 	// The CronJob does not record job outcomes: a last run is failed when it
 	// was scheduled after the last success (or there never was one).
 	last, ok := c.Status.LastScheduleTime, c.Status.LastSuccessfulTime
-	if last != nil && (ok == nil || ok.Before(last)) {
+	// A job scheduled moments ago may not have reported success yet.
+	if last != nil && now.Sub(last.Time) > cronJobGrace && (ok == nil || ok.Before(last)) {
 		return Status{State: Bad, Label: "Last run failed", Reason: "LastJobFailed"}
 	}
 	return Status{State: OK, Label: "Scheduled"}

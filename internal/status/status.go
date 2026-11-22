@@ -118,7 +118,7 @@ func Of(obj runtime.Object, now time.Time) Status {
 	case *batchv1.Job:
 		return jobStatus(o)
 	case *batchv1.CronJob:
-		return cronJobStatus(o)
+		return cronJobStatus(o, now)
 	case *corev1.Node:
 		return nodeStatus(o)
 	case *corev1.Namespace:
