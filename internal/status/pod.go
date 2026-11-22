@@ -47,21 +47,20 @@ func podStatus(p *corev1.Pod, now time.Time) Status {
 		}
 	}
 
-	if n := len(p.Spec.InitContainers); n > 0 {
-		done := 0
-		for i := range p.Status.InitContainerStatuses {
-			if t := p.Status.InitContainerStatuses[i].State.Terminated; t != nil && t.ExitCode == 0 {
-				done++
-			}
-		}
-		if done < n {
-			return Status{State: Progress, Label: fmt.Sprintf("Init:%d/%d", done, n)}
-		}
-	}
-
 	if p.Status.Phase == corev1.PodPending {
 		if c := podCondition(p, corev1.PodScheduled); c != nil && c.Status == corev1.ConditionFalse {
 			return Status{State: Warn, Label: "Pending", Reason: c.Reason, Message: c.Message}
+		}
+		if n := len(p.Spec.InitContainers); n > 0 {
+			done := 0
+			for i := range p.Status.InitContainerStatuses {
+				if t := p.Status.InitContainerStatuses[i].State.Terminated; t != nil && t.ExitCode == 0 {
+					done++
+				}
+			}
+			if done < n {
+				return Status{State: Progress, Label: fmt.Sprintf("Init:%d/%d", done, n)}
+			}
 		}
 		for i := range p.Status.ContainerStatuses {
 			if w := p.Status.ContainerStatuses[i].State.Waiting; w != nil {
@@ -197,7 +196,7 @@ func Containers(pod *corev1.Pod, _ time.Time) []Container {
 				Requests: quantities(sp.Resources.Requests), Limits: quantities(sp.Resources.Limits)}
 			if cs := byName[sp.Name]; cs != nil {
 				c.Ready, c.Restarts = cs.Ready, cs.RestartCount
-				c.State = containerState(cs, init)
+				c.State = containerState(cs)
 				if t := cs.LastTerminationState.Terminated; t != nil {
 					c.LastTermination = &Termination{Reason: t.Reason, ExitCode: t.ExitCode,
 						StartedAt: rfc3339(t.StartedAt.Time), FinishedAt: rfc3339(t.FinishedAt.Time)}
@@ -211,7 +210,7 @@ func Containers(pod *corev1.Pod, _ time.Time) []Container {
 	return out
 }
 
-func containerState(cs *corev1.ContainerStatus, init bool) Status {
+func containerState(cs *corev1.ContainerStatus) Status {
 	switch {
 	case cs.State.Running != nil:
 		return Status{State: OK, Label: "Running"}

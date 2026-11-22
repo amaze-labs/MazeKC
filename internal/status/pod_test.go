@@ -170,3 +170,15 @@ func TestContainers(t *testing.T) {
 		t.Errorf("lastTermination = %+v", lt)
 	}
 }
+
+func TestPodUnschedulableWithInitContainers(t *testing.T) {
+	p := pod(corev1.PodPending)
+	p.Spec.NodeName = ""
+	p.Spec.InitContainers = []corev1.Container{{Name: "i1"}, {Name: "i2"}}
+	p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable"}}
+	s := Of(p, testNow)
+	expect(t, s, Warn, "Pending")
+	if s.Reason != "Unschedulable" {
+		t.Errorf("reason = %q", s.Reason)
+	}
+}

@@ -154,7 +154,7 @@ func TestConditionsPodAndUnstructured(t *testing.T) {
 	if len(cs) != 1 || !cs[0].Good {
 		t.Errorf("unstructured conditions = %+v", cs)
 	}
-	if Conditions(&corev1.ConfigMap{}) != nil && len(Conditions(&corev1.ConfigMap{})) != 0 {
+	if len(Conditions(&corev1.ConfigMap{})) != 0 || len(Conditions(&corev1.Secret{})) != 0 {
 		t.Errorf("configmap has no conditions")
 	}
 }

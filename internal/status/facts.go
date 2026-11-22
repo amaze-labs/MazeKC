@@ -280,14 +280,15 @@ func selectorString(m map[string]string) string {
 type Condition struct {
 	Type    string `json:"type"`
 	Status  string `json:"status"`
-	Reason  string `json:"reason"`
-	Message string `json:"message"`
+	Reason  string `json:"reason,omitempty"`
+	Message string `json:"message,omitempty"`
 	Good    bool   `json:"good"`
 }
 
 // Conditions lists status.conditions of any object, typed or not.
 func Conditions(obj runtime.Object) []Condition {
-	if obj == nil {
+	switch normalize(obj).(type) {
+	case nil, *corev1.Secret, *corev1.ConfigMap:
 		return nil
 	}
 	st, _ := content(obj)["status"].(map[string]any)

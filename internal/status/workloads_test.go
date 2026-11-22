@@ -158,3 +158,10 @@ func TestCronJobRunning(t *testing.T) {
 	c := &batchv1.CronJob{Status: batchv1.CronJobStatus{LastScheduleTime: ptr(ago(time.Minute)), Active: []corev1.ObjectReference{{Name: "x"}}}}
 	expect(t, Of(c, testNow), Progress, "Running")
 }
+
+func TestCronJobFailedGrace(t *testing.T) {
+	c := &batchv1.CronJob{Status: batchv1.CronJobStatus{LastScheduleTime: ptr(ago(90 * time.Second)), LastSuccessfulTime: ptr(ago(25 * time.Hour))}}
+	expect(t, Of(c, testNow), OK, "Scheduled")
+	c.Status.LastScheduleTime = ptr(ago(3 * time.Minute))
+	expect(t, Of(c, testNow), Bad, "Last run failed")
+}
