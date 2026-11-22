@@ -73,7 +73,7 @@ secrets:
 Environment: `KUBEMAZE_CONFIG`, `KUBEMAZE_PASSWORD_HASH` (bcrypt, from `kubemaze hash`), `KUBEMAZE_SESSION_KEY` (≥32 bytes, base64), `KUBEMAZE_SECURE_COOKIE` (default true; false only for localhost dev). Subcommands: `serve` (default), `hash`, `check` (validate config and exit), `version`.
 
 ### Auth *(call: port MazeCD's `internal/auth`)*
-One password (bcrypt hash in env), HttpOnly signed session cookie with the session key, login rate limit, same-origin checks. `/healthz` and `/api/version` unauthenticated; everything else requires the session.
+One password (bcrypt hash in env, checked to be a well-formed bcrypt hash at startup), HttpOnly signed session cookie with the session key, login rate limit, same-origin checks (`POST /api/login` and `/api/logout` refuse a `Sec-Fetch-Site` other than `same-origin`, else an `Origin` whose host is not the request's; SameSite=Strict covers the read API). `/healthz` and `/api/version` unauthenticated; everything else requires the session.
 
 ### Cluster access and the read-only guarantee
 - The code only uses `list`, `watch` and `pods/log`. A single object (detail, owner walk, reveal, pod usage from metrics-server) is read with a list restricted to its name (`fieldSelector=metadata.name=<name>`, in its namespace), never a GET. Docs ship a `kubemaze-reader` ClusterRole (`list/watch` on `*.*`, `get` on `pods/log`) and a ServiceAccount + token recipe for remote clusters. No wildcard `get`: on `*` it would also grant `nodes/proxy` and `pods/exec`. `list` on Secrets stays granted (values redacted by KubeMaze; an explicit role without Secrets is documented).

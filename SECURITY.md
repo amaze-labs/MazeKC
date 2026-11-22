@@ -56,6 +56,11 @@ These are documented choices:
   roughly one a few seconds however many addresses the attacker has. To expose
   KubeMaze to the internet, put it behind a VPN or an authenticating proxy; do
   not rely on this limiter alone.
+- **Login and logout accept only same-origin requests.** A browser request
+  whose `Sec-Fetch-Site` is not `same-origin` (or, from an older browser,
+  whose `Origin` does not match the host) is refused with `403`. Requests
+  with neither header — curl, scripts — are not a browser acting for another
+  site and pass; the rest of the API relies on the SameSite=Strict cookie.
 - **The limiter keys on the connecting address**, not on `X-Forwarded-For`.
   Behind a proxy that hides client addresses every client shares one bucket.
 - **Session and limiter state live in memory.** Logging out, or changing the
