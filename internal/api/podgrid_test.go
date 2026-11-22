@@ -167,3 +167,24 @@ func TestListPodsByNode(t *testing.T) {
 	get(t, a, "/api/clusters/homelab/r/core/v1/pods?node=Bad_Name", 400, nil)
 	get(t, a, "/api/clusters/homelab/r/core/v1/services?node=worker-01", 400, nil)
 }
+
+func TestPodGridNeverSynced(t *testing.T) {
+	// The pod list always fails: the triage set never syncs.
+	fx := fixture{noWait: true, prep: func(f fakes) {
+		f.kube.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, errors.New("pods is forbidden")
+		})
+	}}
+	a, _ := fx.start(t)
+	var body struct {
+		Clusters []jsonPodGrid `json:"clusters"`
+	}
+	get(t, a, "/api/podgrid", 200, &body)
+	g := body.Clusters[0]
+	if g.Synced || g.Counts != (jsonCells{}) || g.Unscheduled != nil || len(g.Namespaces) != 0 {
+		t.Fatalf("never-synced grid = %+v", g)
+	}
+	if g.Nodes == nil || g.Namespaces == nil {
+		t.Fatalf("nodes/namespaces must be [] not null: %+v", g)
+	}
+}

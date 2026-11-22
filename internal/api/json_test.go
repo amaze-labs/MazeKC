@@ -20,6 +20,8 @@ var nullable = map[string]bool{
 	"failing": true,
 	"pending": true,
 	"issues":  true, // Kind.issues (ClusterSummary.issues is a number)
+	// PodGrid.unscheduled: no pod without a node
+	"unscheduled": true,
 }
 
 func findNulls(path string, v any, out *[]string) {
@@ -65,6 +67,7 @@ func TestJSONOptionalFieldsAreOmittedNotNull(t *testing.T) {
 		"/api/clusters/homelab/r/core/v1/secrets/photo-ml/trainer-token",
 		"/api/clusters/homelab/r/batch/v1/cronjobs/tools/feed-sync",
 		"/api/attention",
+		"/api/podgrid",
 		"/api/events?type=all",
 		"/api/search?q=feed",
 	} {
