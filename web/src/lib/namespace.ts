@@ -8,10 +8,12 @@ import { useCallback, useSyncExternalStore } from 'react'
 const key = (cluster: string) => `mazekc.ns.${cluster}`
 const listeners = new Set<() => void>()
 const memory = new Map<string, string>() // when storage is unavailable
+/** Clusters whose last write storage refused: memory holds the choice for them. */
+const unsaved = new Set<string>()
 
 export function getNamespace(cluster: string): string {
   try {
-    return localStorage.getItem(key(cluster)) ?? ''
+    return (unsaved.has(cluster) ? memory.get(cluster) : localStorage.getItem(key(cluster))) ?? ''
   } catch {
     return memory.get(cluster) ?? ''
   }
@@ -22,8 +24,9 @@ export function setNamespace(cluster: string, ns: string) {
   try {
     if (ns) localStorage.setItem(key(cluster), ns)
     else localStorage.removeItem(key(cluster))
+    unsaved.delete(cluster)
   } catch {
-    /* kept in memory for this session */
+    unsaved.add(cluster) // kept in memory for this session
   }
   for (const l of listeners) l()
 }
