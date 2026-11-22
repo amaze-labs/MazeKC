@@ -4,6 +4,8 @@ package cluster
 
 import (
 	"context"
+	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func TestCachedCount(t *testing.T) {
@@ -66,4 +69,72 @@ func TestNewManagerForTestSharesBus(t *testing.T) {
 	if c, ok := m.Get("homelab"); !ok || c != a {
 		t.Fatal("Get(homelab) failed")
 	}
+}
+
+// slowCluster serves widgets; with stall, the first list (the informer's,
+// which starts well before any fallback) fails, so the informer does not
+// sync before its retry (the reflector backs off for about a second) while a
+// direct list in between answers. (A reactor cannot block: the fake holds
+// its lock while reactors run.)
+func slowCluster(t *testing.T, stall bool) (*Cluster, context.Context) {
+	t.Helper()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{widgetsGVR: "WidgetList"}, widget("edge", "w1"))
+	if stall {
+		var calls atomic.Int32
+		dyn.PrependReactor("list", "widgets", func(k8stesting.Action) (bool, runtime.Object, error) {
+			if calls.Add(1) == 1 {
+				return true, nil, errors.New("informer list failed")
+			}
+			return false, nil, nil
+		})
+	}
+	disc := fakeDiscovery(&metav1.APIResourceList{GroupVersion: "example.com/v1", APIResources: lw("widgets")})
+	c := NewForTest("homelab", "", kubefake.NewClientset(), dyn, disc)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	c.Start(ctx)
+	return c, ctx
+}
+
+func TestOnDemandListFallsBackWithinDeadline(t *testing.T) {
+	t.Run("deadline leaves little room: direct list at once", func(t *testing.T) {
+		c, base := slowCluster(t, false)
+		ctx, cancel := context.WithTimeout(base, 3*time.Second) // under syncReserve
+		defer cancel()
+		start := time.Now()
+		objs, live, err := c.List(ctx, widgetsGVR, "")
+		if err != nil || live || len(objs) != 1 {
+			t.Fatalf("List = %d objects, live %v, err %v", len(objs), live, err)
+		}
+		if d := time.Since(start); d > time.Second {
+			t.Fatalf("took %s, want an immediate direct list", d)
+		}
+	})
+	t.Run("10 s request: data before the deadline", func(t *testing.T) {
+		old := syncWait
+		syncWait = 100 * time.Millisecond // stands for 6 s
+		t.Cleanup(func() { syncWait = old })
+		c, base := slowCluster(t, true)
+		ctx, cancel := context.WithTimeout(base, 10*time.Second)
+		defer cancel()
+		start := time.Now()
+		objs, live, err := c.List(ctx, widgetsGVR, "edge")
+		if err != nil || live || len(objs) != 1 {
+			t.Fatalf("List = %d objects, live %v, err %v", len(objs), live, err)
+		}
+		if d := time.Since(start); d < 80*time.Millisecond || d > 600*time.Millisecond {
+			t.Fatalf("took %s, want about syncWait", d)
+		}
+	})
+	t.Run("budget", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if b := syncBudget(ctx); b > syncWait || b < syncWait-time.Second {
+			t.Fatalf("budget with a 10 s deadline = %s", b)
+		}
+		if b := syncBudget(context.Background()); b != syncWait {
+			t.Fatalf("budget without deadline = %s", b)
+		}
+	})
 }

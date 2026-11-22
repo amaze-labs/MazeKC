@@ -159,7 +159,8 @@ func (c *Cluster) IsTriage(gvr schema.GroupVersionResource) bool {
 
 // List returns the objects of a kind, in one namespace or all ("").
 // Triage kinds come typed from the cache with apiVersion/kind set; other kinds
-// come from an on-demand informer (waiting up to 10 s for its first sync)
+// come from an on-demand informer (waiting for its first sync up to 6 s, less when the
+// caller's deadline would leave under 4 s for a fallback)
 // or, failing that, from a direct list, with live=false. The returned
 // objects are copies: the caller may modify them.
 //

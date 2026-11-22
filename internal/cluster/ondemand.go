@@ -22,7 +22,10 @@ const LeaseIdle = 5 * time.Minute
 var (
 	// syncWait bounds how long a List waits for a new informer's first sync
 	// before falling back to a direct list.
-	syncWait = 10 * time.Second
+	syncWait = 6 * time.Second
+	// syncReserve is the part of the caller's deadline kept for that direct
+	// list: a slow informer must not use up the whole request.
+	syncReserve = 4 * time.Second
 	// reapEvery is how often idle informers are looked for.
 	reapEvery = 30 * time.Second
 )
@@ -223,7 +226,7 @@ func (o *onDemand) list(ctx context.Context, gvr schema.GroupVersionResource, na
 	if l == nil {
 		return o.directList(ctx, gvr, namespace)
 	}
-	timeout := time.NewTimer(syncWait)
+	timeout := time.NewTimer(max(syncBudget(ctx), 0))
 	defer timeout.Stop()
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
@@ -250,6 +253,16 @@ func (o *onDemand) list(ctx context.Context, gvr schema.GroupVersionResource, na
 		case <-tick.C:
 		}
 	}
+}
+
+// syncBudget is how long List may wait for a first sync: syncWait, or less
+// so that syncReserve of the caller's deadline is left for a direct list.
+func syncBudget(ctx context.Context) time.Duration {
+	wait := syncWait
+	if dl, ok := ctx.Deadline(); ok {
+		wait = min(wait, time.Until(dl)-syncReserve)
+	}
+	return wait
 }
 
 func (o *onDemand) directList(ctx context.Context, gvr schema.GroupVersionResource, namespace string) ([]runtime.Object, bool, error) {
