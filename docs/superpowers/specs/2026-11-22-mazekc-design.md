@@ -99,7 +99,7 @@ interface Status { state: State; label: string; reason?: string; message?: strin
 - Job: `progress` running, `done` complete, `bad` failed. CronJob: `ok` scheduled, `unknown` suspended, `bad` when its last job failed — judged from its newest owned Job in the cache (failed → `bad` "Last run failed", complete → "Scheduled"); without owned Jobs, from `lastScheduleTime` vs `lastSuccessfulTime` with a 2-minute grace.
 - Rules that need owned objects (the two above) live in `internal/status` like every other rule (`OfOwned`); the api layer only feeds them from the triage caches.
 - Node: `bad` NotReady, `warn` any pressure or cordoned (`SchedulingDisabled`), `ok` Ready.
-- PVC: `ok` Bound, `warn` Pending, `bad` Lost. PV similar. Service: `ok`, `warn` when a selector matches no ready endpoint (on detail only). Namespace: `progress` Terminating. Generic: Ready/Available condition True → ok, False → bad; phase mapping; else `unknown` with label `—`.
+- PVC: `ok` Bound, `warn` Pending, `bad` Lost. PV similar. Service: `ok`, `warn` "Pending" for a LoadBalancer without an external address, `warn` "No ready endpoints" when a selector matches no ready pod (on detail only, judged from the cached pods by `status.OfService`; it outranks the pending load balancer). Namespace: `progress` Terminating. Generic: Ready/Available condition True → ok, False → bad; phase mapping; else `unknown` with label `—`.
 
 ### API (JSON, all under `/api`, session required unless noted)
 Resource refs in URLs: `group` is `core` for the core group; cluster-scoped objects use namespace `_`. In the JSON, an optional field (`field?: T`) is omitted when empty, never `null`; only fields typed `T | null` (summary `usage`, `Quantity.used`, category and kind counts) can be `null`.
