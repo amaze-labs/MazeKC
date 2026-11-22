@@ -1,0 +1,16 @@
+apiVersion: batch/v1
+kind: Job
+metadata: {name: nightly-backup, namespace: backup}
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: backup
+          image: busybox:1.37
+          command: ["sh", "-c", "echo backing up; sleep 5"]
+          volumeMounts: [{name: target, mountPath: /target}]
+      volumes:
+        - name: target
+          persistentVolumeClaim: {claimName: backup-target}

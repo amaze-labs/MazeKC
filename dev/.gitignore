@@ -1,0 +1,8 @@
+k3s/kubeconfig-*.yaml
+k3s/out/
+config.yaml
+.password-hash
+.session-key
+bin/
+shots/
+server.log
