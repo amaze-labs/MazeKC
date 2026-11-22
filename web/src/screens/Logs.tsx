@@ -44,10 +44,7 @@ function useFollow(on: boolean, url: string) {
   useEffect(() => {
     if (!on || !visible) return
     const es = new EventSource(url)
-    es.onopen = () => {
-      setLog(NOTHING_FOLLOWED)
-      setState('open')
-    }
+    es.onopen = () => setState('open')
     let buf: LogLine[] = []
     let timer: ReturnType<typeof setTimeout> | undefined
     const flush = () => {
@@ -79,6 +76,10 @@ function useFollow(on: boolean, url: string) {
     return () => {
       es.close()
       if (timer) clearTimeout(timer)
+      // Before the next stream (another container, follow on again, back
+      // from hidden): it starts empty, even if it never opens.
+      setLog(NOTHING_FOLLOWED)
+      setState('idle')
     }
   }, [on, visible, url])
   return { lines: log.lines, counts: log.counts, state }
