@@ -24,7 +24,8 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -trimpath \
 
 FROM gcr.io/distroless/static:nonroot
 COPY --from=build /out/kubemaze /kubemaze
-USER nonroot:nonroot
+# Numeric, so that Kubernetes can verify runAsNonRoot (it cannot resolve a name).
+USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/kubemaze"]
 CMD ["serve"]
