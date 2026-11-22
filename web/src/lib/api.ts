@@ -62,6 +62,30 @@ export interface ClusterSummary {
   topIssue?: { ref: ResourceRef; status: Status }
 }
 
+/** Pods per display state: one grid square each. */
+export interface CellCounts {
+  bad: number
+  warn: number
+  progress: number
+  ok: number
+  done: number
+  unknown: number
+}
+
+/** One cluster of /api/podgrid: counts only, rows worst first. */
+export interface PodGrid {
+  cluster: string
+  reachable: boolean
+  synced: boolean
+  lastSeen?: string
+  error?: string
+  counts: CellCounts
+  nodes: { name: string; status: Status; counts: CellCounts }[]
+  /** Pods no node runs; null when there are none. */
+  unscheduled: CellCounts | null
+  namespaces: { name: string; counts: CellCounts }[]
+}
+
 export interface ClusterNode {
   name: string
   roles: string[]
@@ -304,6 +328,8 @@ const resBase = (c: string, g: string, v: string, r: string) =>
 export const getClusters = (signal?: AbortSignal) =>
   get<{ clusters: ClusterSummary[] }>('/api/clusters', signal).then((b) => b.clusters)
 
+export const getPodGrid = (signal?: AbortSignal) => get<{ clusters: PodGrid[] }>('/api/podgrid', signal).then((b) => b.clusters)
+
 export const getOverview = (cluster: string, signal?: AbortSignal) =>
   get<Overview>(`${clusterBase(cluster)}/overview`, signal)
 
@@ -313,7 +339,8 @@ export const getKinds = (cluster: string, signal?: AbortSignal) =>
 /**
  * `namespace` empty or undefined = all namespaces. `group` may be "" or
  * "core". `q` keeps the objects whose name or namespace contains it, on the
- * server, before the cap: it finds what a truncated list left out.
+ * server, before the cap: it finds what a truncated list left out. `node`
+ * (pods only) keeps the pods on that node, `_` the pods on none.
  */
 export const listResources = (
   cluster: string,
@@ -323,10 +350,12 @@ export const listResources = (
   namespace?: string,
   signal?: AbortSignal,
   q?: string,
+  node?: string,
 ) => {
   const p = new URLSearchParams()
   if (namespace) p.set('namespace', namespace)
   if (q) p.set('q', q)
+  if (node) p.set('node', node)
   const s = p.toString()
   return get<ResourceList>(`${resBase(cluster, groupOf(group), version, resource)}${s ? `?${s}` : ''}`, signal)
 }

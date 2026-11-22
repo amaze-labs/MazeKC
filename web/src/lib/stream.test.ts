@@ -87,6 +87,17 @@ describe('affectedBy', () => {
     // A same-named resource in another group is not the triage kind.
     expect(affectedBy(keys.attention(), { ...cm, group: 'example.com', resource: 'pods' })).toBe(false)
   })
+  it('refreshes the pod grid on a change to pods or nodes only', () => {
+    const ch = (resource: string, group = '') => ({ cluster: 'edge-pi', group, version: 'v1', resource, namespace: 'x' })
+    expect(affectedBy(keys.podgrid(), ch('pods'))).toBe(true)
+    expect(affectedBy(keys.podgrid(), ch('nodes'))).toBe(true)
+    expect(affectedBy(keys.podgrid(), ch('deployments', 'apps'))).toBe(false)
+    expect(affectedBy(keys.podgrid(), ch('configmaps'))).toBe(false)
+  })
+  it('refreshes a node-filtered pod list like the list it filters', () => {
+    const ch = { cluster: 'homelab', group: '', version: 'v1', resource: 'pods', namespace: 'media' }
+    expect(affectedBy(keys.list('homelab', '', 'v1', 'pods', '', '', 'worker-03'), ch)).toBe(true)
+  })
   it('never touches search', () => {
     expect(affectedBy(keys.search('photo'), pods)).toBe(false)
   })

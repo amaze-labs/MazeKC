@@ -36,6 +36,9 @@ export function affectedBy(key: QueryKey, ch: Changed, eventsShown = false): boo
     case 'attention':
     case 'clusters':
       return TRIAGE.has(`${ch.group}/${ch.resource}`)
+    case 'podgrid':
+      // Counts of pods per node: only pods and nodes move it.
+      return ch.group === '' && (ch.resource === 'pods' || ch.resource === 'nodes')
     case 'events':
       // ['events', cluster, type]; cluster "" = every cluster.
       return isEvents(ch) && (!cluster || cluster === ch.cluster)
@@ -119,7 +122,7 @@ export function liveLabel(live: LiveState, updatedAt: number, now: Date = new Da
   return `${live}${when}`
 }
 
-const CLUSTER_WIDE: QueryKey[] = [['clusters'], ['attention'], ['overview'], ['events']]
+const CLUSTER_WIDE: QueryKey[] = [['clusters'], ['attention'], ['podgrid'], ['overview'], ['events']]
 
 /**
  * Starts following /api/stream for as long as the session lasts. Returns the

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Inbox, Lock, Search as SearchIcon, WifiOff } from 'lucide-react'
+import { ChevronDown, Inbox, Lock, Search as SearchIcon, WifiOff, X } from 'lucide-react'
 import type { Column, Item, Kind, ResourceList as List } from '../lib/api'
 import { ApiError, groupOf } from '../lib/api'
 import { DASH } from '../lib/format'
@@ -30,7 +30,10 @@ export function ResourceList() {
   const g = groupOf(group)
   const kind = kinds.data?.find((k) => k.group === g && k.resource === resource)
   const [ns] = useNamespace(cluster)
-  const list = useList(cluster, g, version, resource, kind?.namespaced === false ? '' : ns)
+  // The pod grid's node rows open the pods of one node (`_` = of none).
+  const [params, setParams] = useSearchParams()
+  const node = g === '' && resource === 'pods' ? (params.get('node') ?? '') : ''
+  const list = useList(cluster, g, version, resource, node || kind?.namespaced === false ? '' : ns, '', true, node)
   const name = kind?.kind ?? list.data?.kind
   const title = name ? kindPlural(name) : resource
   return (
@@ -38,8 +41,21 @@ export function ResourceList() {
       <TopBar back={{ to: clusterPath(cluster), label: cluster }} right={<NamespacePicker cluster={cluster} />} />
       <h1 className="t-title mt-2">{title}</h1>
       <ListSummary cluster={cluster} list={list.data} updatedAt={list.dataUpdatedAt} />
+      {node && (
+        <div className="mt-3 flex">
+          <button
+            type="button"
+            onClick={() => setParams({}, { replace: true })}
+            aria-label="Show the pods of every node"
+            className="t-mono inline-flex items-center gap-1.5 rounded-badge border border-ink bg-ink px-2 py-1 text-[11px] text-on-ink"
+          >
+            {node === '_' ? 'no node' : `node: ${node}`} · all namespaces
+            <X size={13} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       <div className="mt-4">
-        <ListBody key={`${g}/${resource}`} cluster={cluster} group={g} version={version} resource={resource} namespaced={kind?.namespaced} />
+        <ListBody key={`${g}/${resource}/${node}`} cluster={cluster} group={g} version={version} resource={resource} namespaced={kind?.namespaced} node={node} />
       </div>
     </div>
   )
@@ -83,22 +99,25 @@ export function ListBody({
   version,
   resource,
   namespaced,
+  node = '',
 }: {
   cluster: string
   group: string
   version: string
   resource: string
   namespaced?: boolean
+  /** Pods only: the node whose pods to list, `_` = none; it shows every namespace. */
+  node?: string
 }) {
   const [ns, setNs] = useNamespace(cluster)
-  const scopedNs = namespaced === false ? '' : ns
-  const base = useList(cluster, group, version, resource, scopedNs)
+  const scopedNs = namespaced === false || node ? '' : ns
+  const base = useList(cluster, group, version, resource, scopedNs, '', true, node)
   const [filter, setFilter] = useState('')
   // A list too long to send whole is filtered on the server too, so the
   // filter finds what the cap left out; a short one only here.
   const serverQ = useDebounced(filter.trim(), 300)
   const serverFilter = !!base.data?.truncated && serverQ !== ''
-  const filtered = useList(cluster, group, version, resource, scopedNs, serverQ, serverFilter)
+  const filtered = useList(cluster, group, version, resource, scopedNs, serverQ, serverFilter, node)
   const q = serverFilter && filtered.data ? filtered : base
   const [sort, setSort] = useState<SortBy>('issues')
   const box = useRef<HTMLDivElement>(null)
@@ -160,6 +179,8 @@ export function ListBody({
           <button type="button" onClick={() => setNs('')} className="t-mono text-[11.5px] text-text underline underline-offset-2">
             show all namespaces
           </button>
+        ) : node ? (
+          node === '_' ? 'Every pod has a node.' : `Node ${node} runs no pods.`
         ) : (
           'Nothing of this kind in the cluster.'
         )}

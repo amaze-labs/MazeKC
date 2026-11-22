@@ -16,6 +16,9 @@ export const categoryPath = (cluster: string, category: CategoryId | string) => 
 export const listPath = (cluster: string, group: string, version: string, resource: string) =>
   `${clusterPath(cluster)}/r/${enc(seg(group))}/${enc(version)}/${enc(resource)}`
 
+/** The pods one node runs; node `_` = the pods no node runs. */
+export const podsOnNodePath = (cluster: string, node: string) => `${listPath(cluster, '', 'v1', 'pods')}?node=${enc(node)}`
+
 /** `/c/:cluster/r/:group/:version/:resource/:ns/:name`. */
 export const refPath = (cluster: string, ref: Pick<ResourceRef, 'group' | 'version' | 'resource' | 'namespace' | 'name'>) =>
   `${listPath(cluster, ref.group, ref.version, ref.resource)}/${enc(ref.namespace || '_')}/${enc(ref.name)}`
