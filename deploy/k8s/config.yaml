@@ -1,0 +1,15 @@
+# The KubeMaze configuration, mounted at /etc/kubemaze/config.yaml.
+# Add more clusters with a kubeconfig entry: docs/kubernetes-access.md.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubemaze
+  namespace: kubemaze
+data:
+  config.yaml: |
+    listen: ":8080"
+    clusters:
+      - name: here
+        inCluster: true
+    secrets:
+      revealValues: false
