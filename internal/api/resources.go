@@ -6,7 +6,10 @@ import (
 	"errors"
 	"net/http"
 	"sort"
+	"strings"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/amaze-labs/KubeMaze/internal/cluster"
@@ -24,17 +27,30 @@ type Item struct {
 	Hint      string            `json:"hint,omitempty"`
 }
 
-// List is the response of a list request.
+// maxListItems caps a list response (a var for tests). The cut comes after
+// the items are sorted worst first, and never removes a bad or warn item:
+// what needs a look is always there, only healthy rows are left out.
+var maxListItems = 1000
+
+// maxListQuery bounds the q filter of a list request.
+const maxListQuery = 253
+
+// List is the response of a list request. Total is how many objects matched
+// (after the q filter); Truncated is set when Items holds fewer.
 type List struct {
 	Kind       string          `json:"kind"`
 	Namespaced bool            `json:"namespaced"`
 	Columns    []status.Column `json:"columns"`
 	Items      []Item          `json:"items"`
+	Total      int             `json:"total"`
+	Truncated  bool            `json:"truncated,omitempty"`
 	Live       bool            `json:"live"`
 	Forbidden  bool            `json:"forbidden,omitempty"`
 }
 
-// handleList: GET /api/clusters/{c}/r/{g}/{v}/{res}?namespace=
+// handleList: GET /api/clusters/{c}/r/{g}/{v}/{res}?namespace=&q=
+// q keeps the objects whose name or namespace contains it (case-insensitive),
+// before the cap: on a list too long to send whole, it finds what was cut.
 func (a *API) handleList(w http.ResponseWriter, r *http.Request) {
 	c := a.clusterParam(w, r)
 	if c == nil {
@@ -47,6 +63,11 @@ func (a *API) handleList(w http.ResponseWriter, r *http.Request) {
 	ns := r.URL.Query().Get("namespace")
 	if ns != "" && !validNamespace(ns) {
 		writeError(w, http.StatusBadRequest, "invalid namespace")
+		return
+	}
+	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	if len(q) > maxListQuery {
+		writeError(w, http.StatusBadRequest, "query too long")
 		return
 	}
 	k, err := c.Resolve(r.Context(), gvr.Group, gvr.Version, gvr.Resource)
@@ -73,22 +94,60 @@ func (a *API) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	now := a.now()
 	out.Live = live
+	type row struct {
+		obj runtime.Object
+		m   metav1.Object
+		st  status.Status
+	}
+	rows := make([]row, 0, len(objs))
 	for _, obj := range objs {
 		m, ok := accessor(obj)
 		if !ok {
 			continue
 		}
-		st := statusOf(c, obj, now)
+		if q != "" && !strings.Contains(strings.ToLower(m.GetName()), q) && !strings.Contains(strings.ToLower(m.GetNamespace()), q) {
+			continue
+		}
+		rows = append(rows, row{obj, m, statusOf(c, obj, now)})
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if ra, rb := status.Rank(a.st.State), status.Rank(b.st.State); ra != rb {
+			return ra < rb
+		}
+		if a.m.GetNamespace() != b.m.GetNamespace() {
+			return a.m.GetNamespace() < b.m.GetNamespace()
+		}
+		return a.m.GetName() < b.m.GetName()
+	})
+	out.Total = len(rows)
+	if keep := listKeep(len(rows), func(i int) status.State { return rows[i].st.State }); keep < len(rows) {
+		rows = rows[:keep]
+		out.Truncated = true
+	}
+	// Cells and hints only for what is sent.
+	out.Items = make([]Item, 0, len(rows))
+	for _, r := range rows {
 		out.Items = append(out.Items, Item{
-			Name: m.GetName(), Namespace: m.GetNamespace(), Status: st,
-			Created: rfc3339(m.GetCreationTimestamp().Time), Cells: status.Cells(obj, now), Hint: status.HintFor(obj, st),
+			Name: r.m.GetName(), Namespace: r.m.GetNamespace(), Status: r.st,
+			Created: rfc3339(r.m.GetCreationTimestamp().Time), Cells: status.Cells(r.obj, now), Hint: status.HintFor(r.obj, r.st),
 		})
 	}
-	sort.Slice(out.Items, func(i, j int) bool {
-		if out.Items[i].Namespace != out.Items[j].Namespace {
-			return out.Items[i].Namespace < out.Items[j].Namespace
-		}
-		return out.Items[i].Name < out.Items[j].Name
-	})
 	writeJSON(w, http.StatusOK, out)
+}
+
+// listKeep is how many of n items, sorted worst first, a list sends: at most
+// maxListItems, but never fewer than the bad and warn ones.
+func listKeep(n int, state func(i int) status.State) int {
+	if n <= maxListItems {
+		return n
+	}
+	keep := maxListItems
+	for keep < n {
+		if st := state(keep); st != status.Bad && st != status.Warn {
+			break
+		}
+		keep++
+	}
+	return keep
 }
