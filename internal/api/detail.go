@@ -166,10 +166,17 @@ func (a *API) owners(ctx context.Context, c *cluster.Cluster, rs *resolver, obj 
 	return out
 }
 
-// objectEvents lists the cached events about one object, newest first.
+// objectEvents lists the cached events about one object, newest first. A
+// namespaced object is matched by UID when the event has one (a deleted and
+// recreated object keeps its name, not its UID). A cluster-scoped object is
+// matched by kind and name: the kubelet records node events with the node's
+// name as involvedObject.uid, not its UID.
 func objectEvents(c *cluster.Cluster, rs *resolver, ns, uid, kind, name string) []Event {
 	return orEmpty(cachedEvents(c, rs, ns, maxObjectEvents, func(e *corev1.Event, _ time.Time) bool {
 		io := e.InvolvedObject
+		if ns == "" {
+			return io.Kind == kind && io.Name == name && io.Namespace == ""
+		}
 		if uid != "" && io.UID != "" {
 			return string(io.UID) == uid
 		}
