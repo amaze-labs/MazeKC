@@ -20,10 +20,11 @@ by construction.
   the current and the previous run.
 - **Live, not polled** — changes arrive on Kubernetes' own watch streams and
   refresh the screen you are looking at; nothing to pull down.
-- **Read-only by construction** — the code calls only `get`, `list` and
-  `watch`, plus `pods/log`. There is no scale, restart, delete or exec to
-  switch on, and the [`kubemaze-reader`](docs/kubernetes-access.md) ClusterRole
-  grants exactly that.
+- **Read-only by construction** — the code calls only `list` and `watch`,
+  plus `pods/log`; even one object is read with a list restricted to its name.
+  There is no scale, restart, delete or exec to switch on, and the
+  [`kubemaze-reader`](docs/kubernetes-access.md) ClusterRole grants exactly
+  that — no `get`, so no `nodes/proxy` or `pods/exec` either.
 - **Secrets stay on the server** — a Secret's values are replaced by their
   size before anything leaves it; one value at a time can be revealed only if
   you turn `secrets.revealValues` on.
