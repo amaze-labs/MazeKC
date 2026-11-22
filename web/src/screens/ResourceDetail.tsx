@@ -2,14 +2,15 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronDown, Eye, EyeOff, KeyRound, Lock, TriangleAlert, WifiOff, X } from 'lucide-react'
+import { Check, ChevronDown, Clock, Eye, EyeOff, KeyRound, Lock, TriangleAlert, WifiOff, X } from 'lucide-react'
 import type { Container, Detail, Revealed } from '../lib/api'
 import { ApiError, groupOf, revealSecret } from '../lib/api'
 import { ago } from '../lib/format'
+import { detailNotice, type DetailNotice } from '../lib/freshness'
 import { kindPlural } from '../lib/kinds'
 import { useBack } from '../lib/nav'
 import { listPath } from '../lib/paths'
-import { keys, useDetail } from '../lib/queries'
+import { keys, useClusters, useDetail } from '../lib/queries'
 import { watchDetailEvents } from '../lib/stream'
 import { Badge } from '../components/Badge'
 import { Card, SectionHead } from '../components/Card'
@@ -62,6 +63,15 @@ export function ResourceDetail({ close, ...p }: DetailParams & { close?: string 
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const d = q.data
+  const clusters = useClusters()
+  const notice = detailNotice({
+    error: q.error,
+    hasData: !!d,
+    dataUpdatedAt: q.dataUpdatedAt,
+    cluster: clusters.data?.find((c) => c.name === p.cluster),
+  })
+  // A 404 replaces whatever was loaded before: the object is gone.
+  const gone = notice?.kind === 'gone'
   const isPod = p.group === '' && p.resource === 'pods'
   const tabs: { value: Tab; label: string }[] = [
     { value: 'overview', label: 'Overview' },
@@ -111,13 +121,14 @@ export function ResourceDetail({ close, ...p }: DetailParams & { close?: string 
         <TopBar back={back} />
       )}
       {q.isPending && <HeroSkeleton />}
-      {q.isError && !d && (
+      {q.isError && (!d || gone) && (
         <Card className="mt-3">
           <ErrorState err={q.error} kind={kindName} name={p.name} />
         </Card>
       )}
-      {d && (
+      {d && !gone && (
         <>
+          {notice && <NoticeStrip notice={notice} />}
           <Hero d={d} cluster={p.cluster} />
           <div className="mt-3">
             <Segmented label="Sections" options={tabs} value={tab} onChange={setTab} />
@@ -147,6 +158,17 @@ function ErrorState({ err, kind, name }: { err: Error; kind: string; name: strin
     <Empty icon={<WifiOff size={22} />} title="Cannot load this object">
       {err.message}
     </Empty>
+  )
+}
+
+/** Above the hero when the detail is not current: the last known state, and how old. */
+function NoticeStrip({ notice }: { notice: Exclude<DetailNotice, null | { kind: 'gone' }> }) {
+  const Icon = notice.kind === 'unreachable' ? WifiOff : Clock
+  return (
+    <div role="status" className="card mt-3 flex items-center gap-2 px-3.5 py-2.5">
+      <Icon size={14} className="shrink-0 text-unknown" aria-hidden="true" />
+      <span className="t-mono min-w-0 text-[11px] break-words text-muted">{notice.text}</span>
+    </div>
   )
 }
 
