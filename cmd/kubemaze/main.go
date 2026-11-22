@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -21,8 +22,11 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/term"
+	"k8s.io/klog/v2"
 
+	"github.com/amaze-labs/KubeMaze/internal/api"
 	"github.com/amaze-labs/KubeMaze/internal/auth"
+	"github.com/amaze-labs/KubeMaze/internal/cluster"
 	"github.com/amaze-labs/KubeMaze/internal/config"
 	"github.com/amaze-labs/KubeMaze/internal/server"
 	"github.com/amaze-labs/KubeMaze/internal/web"
@@ -115,14 +119,21 @@ func runServe(args []string) error {
 		return err
 	}
 	log := slog.Default()
+	routeKlog(log)
 
-	// WIRING POINT: Task 3 builds the cluster.Manager here and Task 4 replaces
-	// the nil API below with api.New(manager, cfg.Secrets, log).
-	var apiHandler http.Handler // nil: server answers 404 JSON for unknown /api routes
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	cluster.Version = version
+	manager, err := cluster.NewManager(cfg, log)
+	if err != nil {
+		return err
+	}
+	manager.Start(ctx)
 
 	handler := server.New(server.Options{
 		Auth:    auth.NewHandler(passwordHash, sessions),
-		API:     apiHandler,
+		API:     api.New(manager, cfg.Secrets, log),
 		Static:  static,
 		Version: version,
 	})
@@ -134,9 +145,13 @@ func runServe(args []string) error {
 		IdleTimeout:       2 * time.Minute,
 		// No WriteTimeout: the SSE stream and pod log streaming are long-lived responses.
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	// Streams run until the client goes away, so Shutdown cancels every
+	// request context: otherwise an open PWA would hold shutdown until its
+	// timeout.
+	baseCtx, cancelRequests := context.WithCancel(context.Background())
+	defer cancelRequests()
+	srv.BaseContext = func(net.Listener) context.Context { return baseCtx }
+	srv.RegisterOnShutdown(cancelRequests)
 
 	names := make([]string, 0, len(cfg.Clusters))
 	for _, c := range cfg.Clusters {
@@ -175,6 +190,39 @@ func serve(srv *http.Server, ctx context.Context, listenAndServe func() error) e
 	// listenAndServe only returns ErrServerClosed once Shutdown has been
 	// called, so the goroutine above is guaranteed to send.
 	return <-shutdownErr
+}
+
+// routeKlog sends client-go's klog output through slog. Anything below an
+// error is client-go chatter (retries, throttling) and goes to debug.
+func routeKlog(log *slog.Logger) {
+	klog.SetSlogLogger(slog.New(demoteHandler{log.Handler()}))
+}
+
+// demoteHandler logs every record below slog.LevelError at debug level.
+type demoteHandler struct{ slog.Handler }
+
+func (h demoteHandler) Enabled(ctx context.Context, l slog.Level) bool {
+	return h.Handler.Enabled(ctx, demote(l))
+}
+
+func (h demoteHandler) Handle(ctx context.Context, r slog.Record) error {
+	r.Level = demote(r.Level)
+	return h.Handler.Handle(ctx, r)
+}
+
+func (h demoteHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return demoteHandler{h.Handler.WithAttrs(attrs)}
+}
+
+func (h demoteHandler) WithGroup(name string) slog.Handler {
+	return demoteHandler{h.Handler.WithGroup(name)}
+}
+
+func demote(l slog.Level) slog.Level {
+	if l < slog.LevelError {
+		return slog.LevelDebug
+	}
+	return l
 }
 
 func envOr(key, fallback string) string {

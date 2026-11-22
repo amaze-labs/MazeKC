@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package api
+
+import (
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"sort"
+)
+
+// lastApplied holds the whole object as last applied by kubectl: for a
+// Secret, its data in clear.
+const lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
+
+// redact prepares an object for a response, in place. It is the one place
+// where objects are cleaned before they leave the server:
+//   - managedFields are dropped from every object;
+//   - for a Secret, every data and stringData value becomes
+//     "<redacted: N bytes>" (N = decoded length for data, raw length for
+//     stringData) and the last-applied-configuration annotation, which
+//     carries the values, is removed.
+//
+// Kinds named Secret in any API group are treated as Secrets.
+func redact(obj map[string]any) {
+	md, _ := obj["metadata"].(map[string]any)
+	if md != nil {
+		delete(md, "managedFields")
+	}
+	if kind, _ := obj["kind"].(string); kind != "Secret" {
+		return
+	}
+	if md != nil {
+		if ann, ok := md["annotations"].(map[string]any); ok {
+			delete(ann, lastApplied)
+		}
+	}
+	if data, ok := obj["data"].(map[string]any); ok {
+		for k, v := range data {
+			data[k] = redacted(dataBytes(v))
+		}
+	} else if _, present := obj["data"]; present && obj["data"] != nil {
+		obj["data"] = "<redacted>"
+	}
+	if sd, ok := obj["stringData"].(map[string]any); ok {
+		for k, v := range sd {
+			s, _ := v.(string)
+			sd[k] = redacted(len(s))
+		}
+	} else if _, present := obj["stringData"]; present && obj["stringData"] != nil {
+		obj["stringData"] = "<redacted>"
+	}
+}
+
+func redacted(n int) string { return fmt.Sprintf("<redacted: %d bytes>", n) }
+
+// dataBytes is the decoded length of a Secret data value (base64 in JSON),
+// or its raw length if it is not valid base64.
+func dataBytes(v any) int {
+	s, _ := v.(string)
+	if b, err := base64.StdEncoding.DecodeString(s); err == nil {
+		return len(b)
+	}
+	return len(s)
+}
+
+// SecretKey is one key of a Secret with the size of its value.
+type SecretKey struct {
+	Name  string `json:"name"`
+	Bytes int    `json:"bytes"`
+}
+
+// SecretInfo is the detail's secret block.
+type SecretInfo struct {
+	Keys       []SecretKey `json:"keys"`
+	Revealable bool        `json:"revealable"`
+}
+
+// secretKeys lists the keys of a Secret map (before redaction), sorted.
+func secretKeys(obj map[string]any) []SecretKey {
+	keys := []SecretKey{}
+	seen := map[string]bool{}
+	if data, ok := obj["data"].(map[string]any); ok {
+		for k, v := range data {
+			keys = append(keys, SecretKey{Name: k, Bytes: dataBytes(v)})
+			seen[k] = true
+		}
+	}
+	if sd, ok := obj["stringData"].(map[string]any); ok {
+		for k, v := range sd {
+			if !seen[k] {
+				s, _ := v.(string)
+				keys = append(keys, SecretKey{Name: k, Bytes: len(s)})
+			}
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i].Name < keys[j].Name })
+	return keys
+}
+
+// secretValue returns the value of key in a Secret map.
+func secretValue(obj map[string]any, key string) (string, bool) {
+	if sd, ok := obj["stringData"].(map[string]any); ok {
+		if v, ok := sd[key].(string); ok {
+			return v, true
+		}
+	}
+	if data, ok := obj["data"].(map[string]any); ok {
+		if v, ok := data[key].(string); ok {
+			b, err := base64.StdEncoding.DecodeString(v)
+			if err != nil {
+				return "", false
+			}
+			return string(b), true
+		}
+	}
+	return "", false
+}
+
+// handleReveal: GET /api/clusters/{c}/r/core/v1/secrets/{ns}/{name}/reveal?key=
+// One value, only when secrets.revealValues is on, never cached.
+func (a *API) handleReveal(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !a.secrets.RevealValues {
+		writeError(w, http.StatusForbidden, "revealing secret values is disabled")
+		return
+	}
+	c := a.clusterParam(w, r)
+	if c == nil {
+		return
+	}
+	ns, name, key := r.PathValue("ns"), r.PathValue("name"), r.URL.Query().Get("key")
+	if !validNamespace(ns) || !validName(name) {
+		writeError(w, http.StatusBadRequest, "invalid namespace or name")
+		return
+	}
+	if !secretKeyRE.MatchString(key) {
+		writeError(w, http.StatusBadRequest, "invalid key")
+		return
+	}
+	obj, err := c.GetObject(r.Context(), gvrSecrets, ns, name)
+	if err != nil {
+		a.fail(w, c, err)
+		return
+	}
+	m, err := objectMap(obj)
+	if err != nil {
+		a.fail(w, c, err)
+		return
+	}
+	if kind, _ := m["kind"].(string); kind != "" && kind != "Secret" {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	v, ok := secretValue(m, key)
+	if !ok {
+		writeError(w, http.StatusNotFound, "no such key")
+		return
+	}
+	a.log.Info("secret value revealed", "cluster", c.Name(), "namespace", ns, "secret", name, "key", key)
+	writeJSON(w, http.StatusOK, map[string]string{"value": v})
+}
