@@ -58,6 +58,17 @@
   --color-warn-fill: #b8700f;
   --color-done-fill: #5b636b;
 
+  /* The pod grid's squares, one per pod. Calm for the healthy states so
+     the grave one (bad) is the only strong fill; stale = the outline of an
+     unreachable cluster's last known pods. */
+  --color-cell-ok: #86c9ae;
+  --color-cell-progress: #7fb6dc;
+  --color-cell-warn: #dc9a2c;
+  --color-cell-bad: #b4232f;
+  --color-cell-done: #d3d8de;
+  --color-cell-unknown: #a9b3bd;
+  --color-cell-stale: #c3c9d0;
+
   /* MazeKC's own colour: the logo and the current-tab marker, never a
      status, so it never reads as one. */
   --color-brand: #7b61ff;
@@ -112,6 +123,14 @@
   --color-on-status: #0b0d10;
   --color-warn-fill: #f4c030;
   --color-done-fill: #9aa1a8;
+
+  --color-cell-ok: #2f8a6e;
+  --color-cell-progress: #2d7fae;
+  --color-cell-warn: #d29a22;
+  --color-cell-bad: #f0707a;
+  --color-cell-done: #3a4149;
+  --color-cell-unknown: #5d6771;
+  --color-cell-stale: #4a525b;
 
   --color-brand: #9b87ff;
   --color-logo-edge: #343a41;

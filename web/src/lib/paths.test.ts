@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { categoryPath, clusterPath, listPath, refPath } from './paths'
+import { categoryPath, clusterPath, listPath, podsOnNodePath, refPath } from './paths'
 
 describe('paths', () => {
   it('writes core for the JSON "" group and _ for cluster scope', () => {
@@ -19,5 +19,9 @@ describe('paths', () => {
   it('builds cluster and category paths', () => {
     expect(clusterPath('homelab')).toBe('/c/homelab')
     expect(categoryPath('homelab', 'workloads')).toBe('/c/homelab/k/workloads')
+  })
+  it('opens the pods of one node, or of none', () => {
+    expect(podsOnNodePath('homelab', 'worker-03')).toBe('/c/homelab/r/core/v1/pods?node=worker-03')
+    expect(podsOnNodePath('edge pi', '_')).toBe('/c/edge%20pi/r/core/v1/pods?node=_')
   })
 })

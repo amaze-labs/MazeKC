@@ -5,13 +5,16 @@ import { RotateCw, TriangleAlert, WifiOff } from 'lucide-react'
 import type { ClusterSummary } from '../lib/api'
 import { ago, bytes, count, DASH, percent, shortVersion } from '../lib/format'
 import { clusterPath, refPath } from '../lib/paths'
-import { useClusters } from '../lib/queries'
+import { useClusterView, useGridGroup, type ClusterView, type GridGroup } from '../lib/clusterView'
+import { useClusters, usePodGrid } from '../lib/queries'
 import { clusterVerdict, sortClusters } from '../lib/sort'
 import { liveLabel, useLive } from '../lib/stream'
 import { Badge } from '../components/Badge'
 import { Card, SectionHead } from '../components/Card'
 import { Empty } from '../components/Empty'
 import { Meter } from '../components/Meter'
+import { PodGrid } from '../components/PodGrid'
+import { Segmented } from '../components/Segmented'
 import { TopBar } from '../components/TopBar'
 
 const join = (parts: (string | false | undefined | null)[]) => parts.filter(Boolean).join(' · ')
@@ -25,6 +28,9 @@ export function Clusters() {
   const seen = clusters.filter((c) => c.reachable)
   const nodes = seen.reduce((n, c) => n + c.nodes.total, 0)
   const pods = seen.reduce((n, c) => n + c.pods.total, 0)
+  const [view, setView] = useClusterView()
+  const [group, setGroup] = useGridGroup()
+  const grid = usePodGrid(view === 'grid')
 
   return (
     <div className="px-4">
@@ -72,6 +78,19 @@ export function Clusters() {
         </Card>
       )}
       {clusters.length > 0 && (
+        <div className="mt-4 flex items-center justify-between gap-2">
+          <div className="w-[118px]">
+            <Segmented<ClusterView> label="View" options={VIEWS} value={view} onChange={setView} />
+          </div>
+          {view === 'grid' && (
+            <div className="w-[226px]">
+              <Segmented<GridGroup> label="Group pods by" options={GROUPS} value={group} onChange={setGroup} />
+            </div>
+          )}
+        </div>
+      )}
+      {clusters.length > 0 && view === 'grid' && <PodGrid clusters={clusters} grids={grid.data} error={grid.error} group={group} />}
+      {clusters.length > 0 && view === 'list' && (
         <>
           <PodSummary clusters={seen} all={clusters} />
           <SectionHead title="Your clusters" action={<span className="t-mono text-[11px] text-muted">issues first</span>} />
@@ -85,6 +104,16 @@ export function Clusters() {
     </div>
   )
 }
+
+const VIEWS: { value: ClusterView; label: string }[] = [
+  { value: 'list', label: 'List' },
+  { value: 'grid', label: 'Grid' },
+]
+const GROUPS: { value: GridGroup; label: string }[] = [
+  { value: 'node', label: 'node' },
+  { value: 'namespace', label: 'namespace' },
+  { value: 'cluster', label: 'cluster' },
+]
 
 /** Pod states across every reachable cluster: a stacked bar and four tiles. */
 function PodSummary({ clusters, all }: { clusters: ClusterSummary[]; all: ClusterSummary[] }) {
@@ -103,7 +132,7 @@ function PodSummary({ clusters, all }: { clusters: ClusterSummary[]; all: Cluste
     n > 0 && <i key={label} title={`${n} ${label}`} className={`h-full ${cls}`} style={{ flexGrow: n }} />
 
   return (
-    <Card bad={failing > 0} className="mt-5">
+    <Card bad={failing > 0} className="mt-3">
       <div className="p-3">
         <div className="flex h-1.5 gap-[2px] overflow-hidden rounded-full bg-track" aria-label={`${total} pods`}>
           {seg(failing, 'bg-bad', 'failing')}

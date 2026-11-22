@@ -13,6 +13,7 @@ import {
   getKinds,
   getObject,
   getOverview,
+  getPodGrid,
   groupOf,
   listResources,
   search,
@@ -24,12 +25,14 @@ export const keys = {
   clusters: () => ['clusters'] as const,
   overview: (c: string) => ['overview', c] as const,
   kinds: (c: string) => ['kinds', c] as const,
-  /** ns "" = all namespaces; q "" = no server-side filter. */
-  list: (c: string, group: string, v: string, r: string, ns: string, q = '') => ['list', c, g(group), v, r, ns, q] as const,
+  /** ns "" = all namespaces; q "" = no server-side filter; node "" = any node, "_" = none (pods only). */
+  list: (c: string, group: string, v: string, r: string, ns: string, q = '', node = '') =>
+    ['list', c, g(group), v, r, ns, q, node] as const,
   /** ns "_" (or "") = cluster scope. */
   detail: (c: string, group: string, v: string, r: string, ns: string, name: string) =>
     ['detail', c, g(group), v, r, ns || '_', name] as const,
   attention: () => ['attention'] as const,
+  podgrid: () => ['podgrid'] as const,
   events: (cluster = '', type: 'Warning' | 'all' = 'Warning') => ['events', cluster, type] as const,
   search: (q: string) => ['search', q] as const,
 }
@@ -56,10 +59,10 @@ export const useOverview = (c: string) =>
 
 export const useKinds = (c: string) => useQuery({ queryKey: keys.kinds(c), queryFn: ({ signal }) => getKinds(c, signal), enabled: !!c })
 
-export const useList = (c: string, group: string, v: string, r: string, ns = '', q = '', enabled = true) =>
+export const useList = (c: string, group: string, v: string, r: string, ns = '', q = '', enabled = true, node = '') =>
   useQuery({
-    queryKey: keys.list(c, group, v, r, ns, q),
-    queryFn: ({ signal }) => listResources(c, group, v, r, ns, signal, q),
+    queryKey: keys.list(c, group, v, r, ns, q, node),
+    queryFn: ({ signal }) => listResources(c, group, v, r, ns, signal, q, node),
     enabled: enabled && !!c && !!r,
   })
 
@@ -69,6 +72,9 @@ export const useDetail = (c: string, group: string, v: string, r: string, ns: st
     queryFn: ({ signal }) => getObject(c, { group, version: v, resource: r, namespace: ns === '_' ? '' : ns, name }, signal),
     enabled: !!c && !!name,
   })
+
+export const usePodGrid = (enabled = true) =>
+  useQuery({ queryKey: keys.podgrid(), queryFn: ({ signal }) => getPodGrid(signal), enabled })
 
 export const useAttention = () => useQuery({ queryKey: keys.attention(), queryFn: ({ signal }) => getAttention(signal) })
 
