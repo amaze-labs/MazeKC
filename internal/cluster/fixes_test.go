@@ -401,3 +401,50 @@ func TestTriageGetBeforeSyncNeedsOnlyList(t *testing.T) {
 		t.Fatalf("missing pod = %v, want NotFound", err)
 	}
 }
+
+// waitChanges reads sub until every wanted change has been seen, or fails
+// after d. Other changes are ignored.
+func waitChanges(t *testing.T, sub <-chan Change, d time.Duration, want ...Change) {
+	t.Helper()
+	missing := map[Change]bool{}
+	for _, w := range want {
+		missing[w] = true
+	}
+	deadline := time.After(d)
+	for len(missing) > 0 {
+		select {
+		case ch := <-sub:
+			delete(missing, ch)
+		case <-deadline:
+			t.Fatalf("changes never published: %v", missing)
+		}
+	}
+}
+
+// A list served while an on-demand informer syncs is not live: the first
+// sync is announced for every namespace of the kind, so the PWA refetches.
+func TestOnDemandSyncAnnounced(t *testing.T) {
+	c, _, _ := startWidgetCluster(t, widget("edge", "w1"))
+	sub, unsubscribe := c.bus.Subscribe()
+	defer unsubscribe()
+	if _, _, err := c.List(context.Background(), widgetsGVR, "edge"); err != nil {
+		t.Fatal(err)
+	}
+	waitChanges(t, sub, 5*time.Second, Change{Cluster: "homelab", GVR: widgetsGVR})
+}
+
+// The triage set's first sync is announced per kind (for the lists), not
+// only as a summary change.
+func TestTriageSyncAnnouncedPerKind(t *testing.T) {
+	c := newClusterForTest("homelab", kubefake.NewClientset(), dynamicfake.NewSimpleDynamicClient(runtime.NewScheme()), fakeDiscovery())
+	sub, unsubscribe := c.bus.Subscribe()
+	defer unsubscribe()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c.Start(ctx)
+	want := []Change{{Cluster: "homelab", Summary: true}}
+	for _, k := range triageKinds {
+		want = append(want, Change{Cluster: "homelab", GVR: k.gvr})
+	}
+	waitChanges(t, sub, 5*time.Second, want...)
+}

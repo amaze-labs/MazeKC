@@ -133,7 +133,24 @@ func (o *onDemand) acquire(gvr schema.GroupVersionResource) *leased {
 	_, _ = inf.AddEventHandler(c.changeHandlers(gvr, false))
 	o.m[gvr] = l
 	go inf.Run(l.stop)
+	go c.announceSync(gvr, inf, l.stop)
 	return l
+}
+
+// announceSync publishes one change for every namespace of gvr once inf has
+// synced: a list served before (not live, from a direct list) is refetched.
+// It gives up when stop closes (the lease ended or the informer was dropped).
+func (c *Cluster) announceSync(gvr schema.GroupVersionResource, inf cache.SharedIndexInformer, stop <-chan struct{}) {
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for !inf.HasSynced() {
+		select {
+		case <-stop:
+			return
+		case <-tick.C:
+		}
+	}
+	c.publishKind(gvr)
 }
 
 // drop stops l and forgets it, unless it has already been replaced.

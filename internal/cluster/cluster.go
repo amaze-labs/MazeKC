@@ -324,6 +324,12 @@ func (c *Cluster) publishChange(gvr schema.GroupVersionResource, obj any, summar
 	}
 }
 
+// publishKind reports that any object of gvr may have changed, in every
+// namespace (an empty namespace invalidates all of them).
+func (c *Cluster) publishKind(gvr schema.GroupVersionResource) {
+	c.bus.Publish(Change{Cluster: c.name, GVR: gvr})
+}
+
 func namespaceOf(obj any) string {
 	if d, ok := obj.(cache.DeletedFinalStateUnknown); ok {
 		if d.Obj == nil {
@@ -339,8 +345,10 @@ func namespaceOf(obj any) string {
 	return m.GetNamespace()
 }
 
-// changeHandlers publishes every change after the initial list (the initial
-// list is announced once, when the informer syncs).
+// changeHandlers publishes every change after the initial list. The initial
+// list is announced once per kind, for all namespaces, when the informer
+// syncs: by watchSync for the triage set, by announceSync for an on-demand
+// kind.
 func (c *Cluster) changeHandlers(gvr schema.GroupVersionResource, summary bool) cache.ResourceEventHandler {
 	return cache.ResourceEventHandlerDetailedFuncs{
 		AddFunc: func(obj any, initial bool) {
