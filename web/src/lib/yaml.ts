@@ -46,18 +46,22 @@ const key = (k: string) => (PLAIN_KEY.test(k) && !needsQuotes(k) ? k : quote(k))
 
 /**
  * The header (`|` or `|-`) and lines of a literal block for a multi-line
- * string, or null when a block would not read back the same: a first line
- * starting with a space (it would set the indentation), more than one final
+ * string, or null when a block would not read back the same: a first
+ * non-empty line starting with a space or a tab (it would set the
+ * indentation, and a later line with less would end the block), more than one final
  * newline, or a control character other than a tab.
  */
 function literal(s: string): { head: string; lines: string[] } | null {
   if (!s.includes('\n') || s.includes('\r')) return null
   // oxlint-disable-next-line no-control-regex
   if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(s)) return null
-  if (/^[ \t]/.test(s) || s.endsWith('\n\n')) return null
+  if (s.endsWith('\n\n')) return null
   const keep = s.endsWith('\n')
   const body = keep ? s.slice(0, -1) : s
-  return { head: keep ? '|' : '|-', lines: body.split('\n') }
+  const lines = body.split('\n')
+  // The first non-empty line sets the block's indentation, wherever it is.
+  if (/^[ \t]/.test(lines.find((l) => l !== '') ?? '')) return null
+  return { head: keep ? '|' : '|-', lines }
 }
 
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)

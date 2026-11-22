@@ -48,6 +48,13 @@ describe('toYaml', () => {
     expect(toYaml({ s: '  indented\nnext' })).toBe('s: "  indented\\nnext"\n')
     expect(toYaml({ s: 'a\n\n\n' })).toBe('s: "a\\n\\n\\n"\n')
     expect(toYaml({ s: 'tab\there' })).toBe('s: "tab\\there"\n')
+    // The first line that sets the indentation may come after empty ones.
+    expect(toYaml({ s: '\n  x\ny' })).toBe('s: "\\n  x\\ny"\n')
+    expect(toYaml({ s: '\n\n\tx\ny\n' })).toBe('s: "\\n\\n\\tx\\ny\\n"\n')
+  })
+
+  it('still writes a block when the leading empty lines come before an unindented one', () => {
+    expect(toYaml({ s: '\nx\n  y' })).toBe('s: |-\n\n  x\n    y\n')
   })
 
   it('writes empty maps and lists inline', () => {
