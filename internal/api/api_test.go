@@ -523,6 +523,29 @@ func TestDetailDeploymentAndServiceRelated(t *testing.T) {
 	}
 }
 
+func TestDetailServiceReadyEndpoints(t *testing.T) {
+	a, _ := fixture{}.start(t)
+	var d jsonDetail
+	// trainer selects only the crash-looping pod; web selects a ready one.
+	get(t, a, "/api/clusters/homelab/r/core/v1/services/photo-ml/trainer", 200, &d)
+	if d.Status.State != "warn" || d.Status.Label != "No ready endpoints" || d.Status.Reason != "NoReadyEndpoints" {
+		t.Fatalf("trainer status = %+v", d.Status)
+	}
+	d = jsonDetail{}
+	get(t, a, "/api/clusters/homelab/r/core/v1/services/photo-ml/web", 200, &d)
+	if d.Status.State != "ok" || d.Status.Label != "Active" {
+		t.Fatalf("web status = %+v", d.Status)
+	}
+	// The rule is detail only: the list does not gather pods.
+	var l jsonList
+	get(t, a, "/api/clusters/homelab/r/core/v1/services?namespace=photo-ml", 200, &l)
+	for _, it := range l.Items {
+		if it.Status.State != "ok" {
+			t.Fatalf("list item %s = %+v", it.Name, it.Status)
+		}
+	}
+}
+
 func TestDetailSecretRedacted(t *testing.T) {
 	a, _ := fixture{}.start(t)
 	rec := get(t, a, "/api/clusters/homelab/r/core/v1/secrets/photo-ml/trainer-token", 200, nil)

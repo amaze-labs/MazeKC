@@ -8,6 +8,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/amaze-labs/MazeKC/internal/cluster"
@@ -87,7 +88,7 @@ func (a *API) handleDetail(w http.ResponseWriter, r *http.Request) {
 	rs := newResolver(ctx, c)
 	d := Detail{
 		Ref:        Ref{Group: k.Group, Version: k.Version, Resource: k.Resource, Kind: k.Kind, Namespace: ns, Name: name},
-		Status:     statusOf(c, obj, now),
+		Status:     detailStatus(c, k.Group, k.Kind, obj, now),
 		Facts:      orEmpty(status.Facts(obj)),
 		Conditions: orEmpty(status.Conditions(obj)),
 		Owners:     a.owners(ctx, c, rs, obj),
@@ -124,6 +125,23 @@ func (a *API) handleDetail(w http.ResponseWriter, r *http.Request) {
 	redact(m, k.Kind)
 	d.Object = m
 	writeJSON(w, http.StatusOK, d)
+}
+
+// detailStatus is statusOf plus the rules that hold on the detail screen
+// only: a Service is judged with the cached pods its selector matches (when
+// the pod cache is synced and readable; otherwise by itself).
+func detailStatus(c *cluster.Cluster, group, kind string, obj runtime.Object, now time.Time) status.Status {
+	if group == "" && kind == "Service" {
+		if s, ok := typedAs[corev1.Service](obj); ok && len(s.Spec.Selector) > 0 {
+			if _, known := c.CachedCount(gvrPods); known {
+				pods, err := c.Triage().Pods().Pods(s.Namespace).List(labels.SelectorFromSet(s.Spec.Selector))
+				if err == nil {
+					return status.OfService(obj, pods, now)
+				}
+			}
+		}
+	}
+	return statusOf(c, obj, now)
 }
 
 func orEmpty[T any](s []T) []T {
