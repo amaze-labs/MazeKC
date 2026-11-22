@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"slices"
 
 	"k8s.io/client-go/discovery"
@@ -133,8 +134,14 @@ func connect(cc config.ClusterConfig, bus *Bus, log *slog.Logger) (*Cluster, err
 	return newCluster(clusterDeps{
 		name: cc.Name, color: cc.Color, context: ctxName,
 		kube: kube, dyn: dyn, disc: disc, versionProbe: probe,
-		fetchRaw: func(ctx context.Context, path string) ([]byte, error) {
-			return raw.Get().AbsPath(path).Do(ctx).Raw()
+		fetchRaw: func(ctx context.Context, path string, query url.Values) ([]byte, error) {
+			req := raw.Get().AbsPath(path)
+			for k, vs := range query {
+				for _, v := range vs {
+					req = req.Param(k, v)
+				}
+			}
+			return req.Do(ctx).Raw()
 		},
 		bus: bus, log: log,
 	}), nil

@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"net/url"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -89,7 +91,7 @@ func (c *Cluster) pollMetrics(ctx context.Context) {
 func (c *Cluster) fetchNodeUsage(ctx context.Context) (map[string]Usage, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	raw, err := c.fetchRaw(ctx, "/apis/metrics.k8s.io/v1beta1/nodes")
+	raw, err := c.fetchRaw(ctx, "/apis/metrics.k8s.io/v1beta1/nodes", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -111,11 +113,12 @@ func (c *Cluster) fetchNodeUsage(ctx context.Context) (map[string]Usage, error) 
 	return out, nil
 }
 
-// PodUsage returns a pod's per-container usage from metrics-server. It
-// returns nil, nil when metrics-server is absent or has no sample for the
-// pod (yet).
+// PodUsage returns a pod's per-container usage from metrics-server, read
+// with a list of the namespace's PodMetrics restricted to the pod's name
+// (the reader role grants list, not get). It returns nil, nil when
+// metrics-server is absent or has no sample for the pod (yet).
 func (c *Cluster) PodUsage(ctx context.Context, namespace, name string) ([]ContainerUsage, error) {
-	// The names go into a URL path: accept only valid object names.
+	// The namespace goes into a URL path: accept only valid object names.
 	if len(validation.IsDNS1123Label(namespace)) > 0 || len(validation.IsDNS1123Subdomain(name)) > 0 {
 		return nil, errors.New("invalid pod reference")
 	}
@@ -124,25 +127,37 @@ func (c *Cluster) PodUsage(ctx context.Context, namespace, name string) ([]Conta
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	raw, err := c.fetchRaw(ctx, "/apis/metrics.k8s.io/v1beta1/namespaces/"+namespace+"/pods/"+name)
+	raw, err := c.fetchRaw(ctx, "/apis/metrics.k8s.io/v1beta1/namespaces/"+namespace+"/pods",
+		url.Values{"fieldSelector": {fields.OneTermEqualSelector("metadata.name", name).String()}})
 	if apierrors.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, sanitize(err)
 	}
-	var pm struct {
-		Containers []struct {
-			Name  string    `json:"name"`
-			Usage usageJSON `json:"usage"`
-		} `json:"containers"`
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+			Containers []struct {
+				Name  string    `json:"name"`
+				Usage usageJSON `json:"usage"`
+			} `json:"containers"`
+		} `json:"items"`
 	}
-	if err := json.Unmarshal(raw, &pm); err != nil {
+	if err := json.Unmarshal(raw, &list); err != nil {
 		return nil, err
 	}
-	out := make([]ContainerUsage, 0, len(pm.Containers))
-	for _, ct := range pm.Containers {
-		out = append(out, ContainerUsage{Container: ct.Name, CPU: ct.Usage.cpu(), Memory: ct.Usage.memory()})
+	for _, pm := range list.Items {
+		if pm.Metadata.Name != name {
+			continue
+		}
+		out := make([]ContainerUsage, 0, len(pm.Containers))
+		for _, ct := range pm.Containers {
+			out = append(out, ContainerUsage{Container: ct.Name, CPU: ct.Usage.cpu(), Memory: ct.Usage.memory()})
+		}
+		return out, nil
 	}
-	return out, nil
+	return nil, nil
 }

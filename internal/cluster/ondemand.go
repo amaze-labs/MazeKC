@@ -10,6 +10,8 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic/dynamicinformer"
@@ -286,30 +288,79 @@ func (o *onDemand) directList(ctx context.Context, gvr schema.GroupVersionResour
 	return out, false, nil
 }
 
+// getObject returns one object of an on-demand kind. Like List, it keeps
+// (or starts) the kind's informer, so the next request for the kind (a
+// refetch, the owner walk of another pod) is served from memory; until the
+// informer has synced, the object is read with a list restricted to its
+// name. KubeMaze never needs the get verb.
 func (o *onDemand) getObject(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (runtime.Object, error) {
-	if l := o.renew(gvr); l != nil && l.inf.HasSynced() {
-		key := name
-		if namespace != "" {
-			key = namespace + "/" + name
+	c := o.c
+	if c.knownUnreachable() {
+		if l := o.renew(gvr); l != nil && l.inf.HasSynced() {
+			return fromKey(l, gvr, namespace, name)
 		}
-		it, ok, err := l.inf.GetIndexer().GetByKey(key)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return nil, apierrors.NewNotFound(gvr.GroupResource(), name)
-		}
-		return it.(runtime.Object).DeepCopyObject(), nil
-	}
-	if o.c.knownUnreachable() {
 		return nil, ErrUnreachable
 	}
+	var l *leased
+	// A kind refused cluster-wide may still be listable in one namespace
+	// (a namespaced Role): skip the informer, try the namespace.
+	if at, refused := c.forbiddenSince(gvr); !refused || c.clock.Now().Sub(at) >= forbiddenRetry {
+		l = o.acquire(gvr)
+	}
+	if l != nil && l.broken() {
+		o.drop(l)
+		l = nil
+	}
+	if l != nil && l.inf.HasSynced() {
+		return fromKey(l, gvr, namespace, name)
+	}
+	u, err := c.listByName(ctx, gvr, namespace, name)
+	if err != nil {
+		return nil, c.requestError(gvr, err, false)
+	}
+	return u, nil
+}
+
+// fromKey returns a deep copy of one object of l's synced cache.
+func fromKey(l *leased, gvr schema.GroupVersionResource, namespace, name string) (runtime.Object, error) {
+	key := name
+	if namespace != "" {
+		key = namespace + "/" + name
+	}
+	it, ok, err := l.inf.GetIndexer().GetByKey(key)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, apierrors.NewNotFound(gvr.GroupResource(), name)
+	}
+	return it.(runtime.Object).DeepCopyObject(), nil
+}
+
+// listByName reads one object with a list restricted to its name
+// (fieldSelector metadata.name=<name>, in its namespace): the reader role
+// grants list and watch, not get. No such object is a NotFound error; a
+// resource the API server no longer serves is ErrUnknownKind.
+func (c *Cluster) listByName(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (*unstructured.Unstructured, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	u, err := o.c.dyn.Resource(gvr).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return nil, o.c.requestError(gvr, err, false)
+	list, err := c.dyn.Resource(gvr).Namespace(namespace).List(ctx, metav1.ListOptions{
+		FieldSelector: fields.OneTermEqualSelector("metadata.name", name).String(),
+	})
+	if apierrors.IsNotFound(err) || apierrors.IsMethodNotSupported(err) {
+		c.kinds.expire()
+		return nil, unknownKind(gvr)
 	}
-	u.SetManagedFields(nil)
-	return u, nil
+	if err != nil {
+		return nil, err
+	}
+	// Filter again: the selector is the server's job, but trust nothing.
+	for i := range list.Items {
+		u := &list.Items[i]
+		if u.GetName() == name && u.GetNamespace() == namespace {
+			u.SetManagedFields(nil)
+			return u, nil
+		}
+	}
+	return nil, apierrors.NewNotFound(gvr.GroupResource(), name)
 }
