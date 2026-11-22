@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { age, ago, bytes, cores, count, DASH, percent, shortVersion } from './format'
+import { age, ago, bytes, cores, count, DASH, parseBytes, parseCpu, percent, shortVersion } from './format'
 
 describe('cores', () => {
   it('writes a fraction of a core in millicores', () => {
@@ -94,5 +94,36 @@ describe('shortVersion', () => {
     expect(shortVersion('v1.36.6+k3s1')).toBe('1.36.6')
     expect(shortVersion('v1.31.2-eks-7f9249a')).toBe('1.31.2')
     expect(shortVersion(undefined)).toBe('')
+  })
+})
+
+describe('parseCpu', () => {
+  it('reads Kubernetes cpu quantities as cores', () => {
+    expect(parseCpu('500m')).toBe(0.5)
+    expect(parseCpu('2')).toBe(2)
+    expect(parseCpu('1.5')).toBe(1.5)
+    expect(parseCpu('250000u')).toBeCloseTo(0.25)
+    expect(parseCpu('100000000n')).toBeCloseTo(0.1)
+  })
+  it('answers null for nothing or nonsense', () => {
+    expect(parseCpu(undefined)).toBe(null)
+    expect(parseCpu('lots')).toBe(null)
+  })
+})
+
+describe('parseBytes', () => {
+  it('reads binary and decimal memory quantities as bytes', () => {
+    expect(parseBytes('16Mi')).toBe(16 * 1024 ** 2)
+    expect(parseBytes('2Gi')).toBe(2 * 1024 ** 3)
+    expect(parseBytes('512Ki')).toBe(512 * 1024)
+    expect(parseBytes('1G')).toBe(1e9)
+    expect(parseBytes('128M')).toBe(128e6)
+    expect(parseBytes('1000')).toBe(1000)
+    expect(parseBytes('1e3')).toBe(1000)
+  })
+  it('answers null for nothing or nonsense', () => {
+    expect(parseBytes(undefined)).toBe(null)
+    expect(parseBytes('')).toBe(null)
+    expect(parseBytes('big')).toBe(null)
   })
 })

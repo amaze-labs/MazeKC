@@ -4,8 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import { Box, Check, ChevronRight, CodeXml, Database, FileText, Network, Server, TriangleAlert, WifiOff } from 'lucide-react'
 import type { Category, CategoryId, ClusterNode, ClusterSummary, Event, Kind, Overview, Quantity } from '../lib/api'
 import { ApiError } from '../lib/api'
-import { reasonTone } from '../lib/events'
-import { age, ago, byteUnit, bytes, cores, count, DASH, percent, shortVersion } from '../lib/format'
+import { ago, byteUnit, bytes, cores, count, DASH, percent, shortVersion } from '../lib/format'
 import { categoryPath, listPath, refPath } from '../lib/paths'
 import { useKinds, useOverview } from '../lib/queries'
 import { clusterVerdict } from '../lib/sort'
@@ -15,6 +14,7 @@ import { DOT, TEXT } from '../lib/tone'
 import { Card, SectionHead } from '../components/Card'
 import { Chip } from '../components/Chip'
 import { Empty } from '../components/Empty'
+import { EventRow } from '../components/EventRow'
 import { Meter } from '../components/Meter'
 import { NamespacePicker } from '../components/NamespacePicker'
 import { TopBar } from '../components/TopBar'
@@ -310,16 +310,7 @@ function Warnings({ c, warnings }: { c: ClusterSummary; warnings: Event[] }) {
           <ul className="divide-y divide-rule">
             {warnings.slice(0, WARNINGS_SHOWN).map((e, i) => (
               <li key={`${e.object.namespace}/${e.object.name}/${e.reason}/${i}`}>
-                <Link to={refPath(c.name, e.object)} className="press block px-3.5 py-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <Badge status={{ state: reasonTone(e.reason), label: e.reason }} soft />
-                    <span className="t-mono shrink-0 text-[10.5px] text-muted">
-                      ×{e.count} · {age(e.lastSeen)}
-                    </span>
-                  </div>
-                  <div className="t-name mt-1.5 truncate text-[15px]">{e.object.name}</div>
-                  <div className="t-mono truncate text-[11px] text-muted">{e.message}</div>
-                </Link>
+                <EventRow e={e} back={c.name} />
               </li>
             ))}
             {warnings.length > WARNINGS_SHOWN && (

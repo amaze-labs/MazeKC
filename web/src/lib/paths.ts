@@ -19,3 +19,8 @@ export const listPath = (cluster: string, group: string, version: string, resour
 /** `/c/:cluster/r/:group/:version/:resource/:ns/:name`. */
 export const refPath = (cluster: string, ref: Pick<ResourceRef, 'group' | 'version' | 'resource' | 'namespace' | 'name'>) =>
   `${listPath(cluster, ref.group, ref.version, ref.resource)}/${enc(ref.namespace || '_')}/${enc(ref.name)}`
+
+/** The route of one object, as a react-router pattern. */
+export const DETAIL_ROUTE = '/c/:cluster/r/:group/:version/:resource/:ns/:name'
+/** Screens that list objects: on the desktop they keep a detail pane beside them. */
+export const LIST_ROUTES = ['/c/:cluster/k/:category', '/c/:cluster/r/:group/:version/:resource', '/attention', '/search', '/events']
