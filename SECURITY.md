@@ -71,6 +71,11 @@ These are documented choices:
   is therefore valid again after a restart until it expires — at most seven
   days after its last use and 30 days after login — unless the password or
   `MAZEKC_SESSION_KEY` also changed.
+- **An open stream ends within a heartbeat of its session.** The live change
+  stream and a followed pod log check their session every 25 seconds and
+  close once it has expired, passed its 30-day limit or been logged out; the
+  client's reconnect then needs a valid session. Until that check, a stream
+  already open keeps running.
 - **Changing the password revokes every session**, because each session is
   bound to a fingerprint of the password hash. Rotating
   `MAZEKC_SESSION_KEY` does too. There is no "sign out other devices" short

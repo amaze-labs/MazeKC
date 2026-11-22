@@ -24,7 +24,8 @@ type Changed struct {
 // handleStream: GET /api/stream. Invalidations, never data: "clusters" when
 // any summary may have changed and "changed" per kind and namespace, both
 // coalesced over a debounce window opened by the first change. A comment
-// line every heartbeat keeps proxies from closing the connection.
+// line every heartbeat keeps proxies from closing the connection; at a
+// heartbeat after the session has ended, the stream is closed instead.
 func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
 	changes, unsubscribe := a.m.Bus().Subscribe()
 	defer unsubscribe()
@@ -71,7 +72,7 @@ func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
 			clusters = false
 			clear(pending)
 		case <-hb.C:
-			if s.send(": ping\n\n") != nil || s.flush() != nil {
+			if a.sessionEnded(r) || s.send(": ping\n\n") != nil || s.flush() != nil {
 				return
 			}
 		}

@@ -18,6 +18,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 
+	"github.com/amaze-labs/MazeKC/internal/auth"
 	"github.com/amaze-labs/MazeKC/internal/cluster"
 )
 
@@ -208,8 +209,8 @@ func splitTimestamp(line string) LogLine {
 
 // handleLogStream: GET /api/clusters/{c}/logs/{ns}/{pod}/stream?container=&tail=0
 // follows the log as SSE "line" events with {ts, text}; "end" when the log
-// ends; closed on client disconnect. tail (default 0) replays that many
-// earlier lines first.
+// ends; closed on client disconnect and, at the next heartbeat, once the
+// session has ended. tail (default 0) replays that many earlier lines first.
 func (a *API) handleLogStream(w http.ResponseWriter, r *http.Request) {
 	t, ok := a.target(w, r)
 	if !ok {
@@ -239,6 +240,13 @@ func (a *API) handleLogStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rc.Close()
+	a.followLog(ctx, w, r, rc)
+}
+
+// followLog relays an open follow stream rc as SSE until it ends, the client
+// leaves or the session ends. ctx cancels the read (it is the request's, or
+// derived from it).
+func (a *API) followLog(ctx context.Context, w http.ResponseWriter, r *http.Request, rc io.Reader) {
 	s := startSSE(w)
 	if s.send(": ok\n\n") != nil || s.flush() != nil {
 		return
@@ -282,11 +290,20 @@ func (a *API) handleLogStream(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-hb.C:
-			if s.send(": ping\n\n") != nil || s.flush() != nil {
+			if a.sessionEnded(r) || s.send(": ping\n\n") != nil || s.flush() != nil {
 				return
 			}
 		}
 	}
+}
+
+// sessionEnded reports whether the session that opened a long-lived response
+// has ended since (idle expiry, absolute lifetime, logout). The streams ask at
+// each heartbeat and close when it has: the client reconnects and gets a 401.
+// A request that did not pass auth.Require (tests) has no session to end.
+func (a *API) sessionEnded(r *http.Request) bool {
+	sess, ok := auth.FromContext(r.Context())
+	return ok && !sess.Valid(a.now())
 }
 
 // sseWriteTimeout bounds each write to an event stream, so a client that

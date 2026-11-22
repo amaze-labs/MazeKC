@@ -73,7 +73,9 @@ credentials inside the kubeconfig work, and so does a proxy URL.
 There is one password and one user: MazeKC is a personal instrument, not a
 multi-user service. `mazekc hash` refuses passwords shorter than 12
 characters. A session lasts seven days without use, renews itself while in use
-and ends at most 30 days after the login; logging out revokes it.
+and ends at most 30 days after the login; logging out revokes it. Open live
+streams (changes, a followed log) close within 25 seconds of their session
+ending.
 
 Any other variable is yours: reference it from the file as `${VAR}`.
 
