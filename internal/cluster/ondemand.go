@@ -310,8 +310,16 @@ func (o *onDemand) directList(ctx context.Context, gvr schema.GroupVersionResour
 // refetch, the owner walk of another pod) is served from memory; until the
 // informer has synced, the object is read with a list restricted to its
 // name. MazeKC never needs the get verb.
+//
+// Secrets are the exception: opening one must not hold every Secret of the
+// cluster in memory, so getObject never starts (or renews) their informer.
+// It reads the one Secret with a list restricted to its name, or from the
+// informer of the Secrets list when that one is running and synced.
 func (o *onDemand) getObject(ctx context.Context, gvr schema.GroupVersionResource, namespace, name string) (runtime.Object, error) {
 	c := o.c
+	if gvr == secretsGVR {
+		return o.getSecret(ctx, namespace, name)
+	}
 	if c.knownUnreachable() {
 		if l := o.renew(gvr); l != nil && l.inf.HasSynced() {
 			return fromKey(l, gvr, namespace, name)
@@ -334,6 +342,26 @@ func (o *onDemand) getObject(ctx context.Context, gvr schema.GroupVersionResourc
 	u, err := c.listByName(ctx, gvr, namespace, name)
 	if err != nil {
 		return nil, c.requestError(gvr, err, false)
+	}
+	return u, nil
+}
+
+var secretsGVR = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
+
+// getSecret reads one Secret without starting or renewing the Secrets
+// informer: from it when the Secrets list keeps it synced, else with a list
+// restricted to its name.
+func (o *onDemand) getSecret(ctx context.Context, namespace, name string) (runtime.Object, error) {
+	c := o.c
+	if l := o.get(secretsGVR); l != nil && !l.broken() && l.inf.HasSynced() {
+		return fromKey(l, secretsGVR, namespace, name)
+	}
+	if c.knownUnreachable() {
+		return nil, ErrUnreachable
+	}
+	u, err := c.listByName(ctx, secretsGVR, namespace, name)
+	if err != nil {
+		return nil, c.requestError(secretsGVR, err, false)
 	}
 	return u, nil
 }
