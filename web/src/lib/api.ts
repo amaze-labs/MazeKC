@@ -112,11 +112,18 @@ export interface Item {
   hint?: string
 }
 
+/**
+ * A list is capped (1000 items) after sorting worst first: bad and warn
+ * items are never cut. `total` is how many objects matched; `truncated`
+ * says `items` holds fewer.
+ */
 export interface ResourceList {
   kind: string
   namespaced: boolean
   columns: Column[]
   items: Item[]
+  total: number
+  truncated?: boolean
   live: boolean
   forbidden?: boolean
 }
@@ -295,7 +302,11 @@ export const getOverview = (cluster: string, signal?: AbortSignal) =>
 export const getKinds = (cluster: string, signal?: AbortSignal) =>
   get<{ kinds: Kind[] }>(`${clusterBase(cluster)}/kinds`, signal).then((b) => b.kinds)
 
-/** `namespace` empty or undefined = all namespaces. `group` may be "" or "core". */
+/**
+ * `namespace` empty or undefined = all namespaces. `group` may be "" or
+ * "core". `q` keeps the objects whose name or namespace contains it, on the
+ * server, before the cap: it finds what a truncated list left out.
+ */
 export const listResources = (
   cluster: string,
   group: string,
@@ -303,9 +314,13 @@ export const listResources = (
   resource: string,
   namespace?: string,
   signal?: AbortSignal,
+  q?: string,
 ) => {
-  const q = namespace ? `?namespace=${enc(namespace)}` : ''
-  return get<ResourceList>(`${resBase(cluster, groupOf(group), version, resource)}${q}`, signal)
+  const p = new URLSearchParams()
+  if (namespace) p.set('namespace', namespace)
+  if (q) p.set('q', q)
+  const s = p.toString()
+  return get<ResourceList>(`${resBase(cluster, groupOf(group), version, resource)}${s ? `?${s}` : ''}`, signal)
 }
 
 export const getObject = (cluster: string, ref: Pick<ResourceRef, 'group' | 'version' | 'resource' | 'namespace' | 'name'>, signal?: AbortSignal) =>

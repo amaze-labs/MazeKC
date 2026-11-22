@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
 import type { Column, Item } from './api'
-import { matchesFilter, rowFacts, sortItems } from './rows'
+import { matchesFilter, rowFacts, sortItems, truncatedNote } from './rows'
 
 const podCols: Column[] = [
   { id: 'ready', label: 'Ready' },
@@ -68,5 +68,13 @@ describe('matchesFilter', () => {
     expect(matchesFilter(x, 'gpu')).toBe(true)
     expect(matchesFilter(x, 'search')).toBe(false)
     expect(matchesFilter(x, '  ')).toBe(true)
+  })
+})
+
+describe('truncatedNote', () => {
+  const items = Array.from({ length: 3 }, (_, i) => ({ name: `p-${i}` }) as Item)
+  it('says how much of a capped list is shown and how to reach the rest', () => {
+    expect(truncatedNote({ items, total: 5200 }, false)).toBe('showing 3 of 5200 — pick a namespace or filter')
+    expect(truncatedNote({ items, total: 40 }, true)).toBe('showing 3 of 40 matches — refine the filter')
   })
 })
