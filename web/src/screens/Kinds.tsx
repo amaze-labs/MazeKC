@@ -6,6 +6,7 @@ import type { CategoryId } from '../lib/api'
 import { ApiError } from '../lib/api'
 import { findKind, kindParam, sortKinds } from '../lib/kinds'
 import { CATEGORY_TITLE } from '../lib/categories'
+import { useNamespace } from '../lib/namespace'
 import { clusterPath } from '../lib/paths'
 import { useKinds, useOverview } from '../lib/queries'
 import { Card } from '../components/Card'
@@ -25,6 +26,7 @@ export function Kinds() {
   const [params, setParams] = useSearchParams()
   const kinds = useKinds(cluster)
   const overview = useOverview(cluster)
+  const [ns] = useNamespace(cluster)
   const list = useMemo(() => sortKinds((kinds.data ?? []).filter((k) => k.category === category)), [kinds.data, category])
   const selected = findKind(list, params.get('kind')) ?? list[0]
   const cat = overview.data?.categories.find((c) => c.id === category)
@@ -36,7 +38,7 @@ export function Kinds() {
       <h1 className="t-title mt-2">{title}</h1>
       <p className="t-sub mt-1">
         {cluster}
-        {cat && cat.count !== null && ` · ${cat.count} objects`}
+        {cat && cat.count !== null && ` · ${cat.count} objects${ns ? ` in ${ns}` : ''}`}
         {!!cat?.failing && <span className="text-bad"> · {cat.failing} failing</span>}
         {!!cat?.pending && <span className="text-warn"> · {cat.pending} pending</span>}
       </p>

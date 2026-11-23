@@ -209,23 +209,35 @@ func (c *Cluster) PodLogs(ctx context.Context, namespace, pod string, opts *core
 	return rc, nil
 }
 
-// CachedCount returns how many objects of gvr (all namespaces) the cluster
-// holds in a synced cache: always for the triage set, and for an on-demand
-// kind only while its informer is running. It never contacts the API server
-// and never renews a lease. ok is false when the count is not known.
-func (c *Cluster) CachedCount(gvr schema.GroupVersionResource) (n int, ok bool) {
+// CachedCount returns how many objects of gvr in namespace ("" = all) the
+// cluster holds in a synced cache: always for the triage set, and for an
+// on-demand kind only while its informer is running. It never contacts the
+// API server and never renews a lease. ok is false when the count is not
+// known. A cluster-scoped kind has no object in any namespace: callers pass
+// "" for it.
+func (c *Cluster) CachedCount(gvr schema.GroupVersionResource, namespace string) (n int, ok bool) {
+	var idx cache.Indexer
 	if c.IsTriage(gvr) {
 		inf := c.triage.informers[gvr]
 		if c.triage.isForbidden(gvr) || !inf.HasSynced() {
 			return 0, false
 		}
-		return len(inf.GetIndexer().ListKeys()), true
+		idx = inf.GetIndexer()
+	} else {
+		l := c.ondemand.get(gvr)
+		if l == nil || l.broken() || !l.inf.HasSynced() {
+			return 0, false
+		}
+		idx = l.inf.GetIndexer()
 	}
-	l := c.ondemand.get(gvr)
-	if l == nil || l.broken() || !l.inf.HasSynced() {
+	if namespace == "" {
+		return len(idx.ListKeys()), true
+	}
+	keys, err := idx.IndexKeys(cache.NamespaceIndex, namespace)
+	if err != nil {
 		return 0, false
 	}
-	return len(l.inf.GetIndexer().ListKeys()), true
+	return len(keys), true
 }
 
 // Forbidden reports whether the last attempt to list gvr was refused (403).

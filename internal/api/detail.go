@@ -133,7 +133,7 @@ func (a *API) handleDetail(w http.ResponseWriter, r *http.Request) {
 func detailStatus(c *cluster.Cluster, group, kind string, obj runtime.Object, now time.Time) status.Status {
 	if group == "" && kind == "Service" {
 		if s, ok := typedAs[corev1.Service](obj); ok && len(s.Spec.Selector) > 0 {
-			if _, known := c.CachedCount(gvrPods); known {
+			if _, known := c.CachedCount(gvrPods, ""); known {
 				pods, err := c.Triage().Pods().Pods(s.Namespace).List(labels.SelectorFromSet(s.Spec.Selector))
 				if err == nil {
 					return status.OfService(obj, pods, now)

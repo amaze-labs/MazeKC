@@ -332,11 +332,16 @@ export const getClusters = (signal?: AbortSignal) =>
 
 export const getPodGrid = (signal?: AbortSignal) => get<{ clusters: PodGrid[] }>('/api/podgrid', signal).then((b) => b.clusters)
 
-export const getOverview = (cluster: string, signal?: AbortSignal) =>
-  get<Overview>(`${clusterBase(cluster)}/overview`, signal)
+/** `?namespace=` when one is picked: "" = all namespaces. */
+const nsQuery = (namespace: string) => (namespace ? `?${new URLSearchParams({ namespace })}` : '')
 
-export const getKinds = (cluster: string, signal?: AbortSignal) =>
-  get<{ kinds: Kind[] }>(`${clusterBase(cluster)}/kinds`, signal).then((b) => b.kinds)
+/** `namespace` narrows the categories only; the summary, nodes and warnings are the whole cluster's. */
+export const getOverview = (cluster: string, namespace = '', signal?: AbortSignal) =>
+  get<Overview>(`${clusterBase(cluster)}/overview${nsQuery(namespace)}`, signal)
+
+/** With a `namespace`, namespaced kinds count that namespace only; cluster-scoped ones the whole cluster. */
+export const getKinds = (cluster: string, namespace = '', signal?: AbortSignal) =>
+  get<{ kinds: Kind[] }>(`${clusterBase(cluster)}/kinds${nsQuery(namespace)}`, signal).then((b) => b.kinds)
 
 /**
  * `namespace` empty or undefined = all namespaces. `group` may be "" or

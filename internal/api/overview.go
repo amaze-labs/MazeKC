@@ -50,10 +50,16 @@ var categoryOrder = []string{
 	cluster.CategoryStorage, cluster.CategoryCluster, cluster.CategoryCustom,
 }
 
-// handleOverview: GET /api/clusters/{c}/overview.
+// handleOverview: GET /api/clusters/{c}/overview[?namespace=]. The namespace
+// narrows the categories only: the summary, the nodes and the warnings
+// describe the whole cluster.
 func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
 	c := a.clusterParam(w, r)
 	if c == nil {
+		return
+	}
+	ns, ok := namespaceQuery(w, r)
+	if !ok {
 		return
 	}
 	now := a.now()
@@ -64,7 +70,7 @@ func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"cluster":    Summarize(c, now),
 		"nodes":      nodeCards(c, now),
-		"categories": a.categories(r, c, now),
+		"categories": a.categories(r, c, ns, now),
 		"warnings":   warnings,
 	})
 }
@@ -144,9 +150,9 @@ func nodeInfo(n *corev1.Node) string {
 	return n.Status.NodeInfo.Architecture
 }
 
-// categories counts objects per category from what is cached; it never
-// starts an informer.
-func (a *API) categories(r *http.Request, c *cluster.Cluster, now time.Time) []Category {
+// categories counts objects per category from what is cached, in namespace
+// ("" = all) for the namespaced kinds; it never starts an informer.
+func (a *API) categories(r *http.Request, c *cluster.Cluster, namespace string, now time.Time) []Category {
 	byID := map[string]*Category{}
 	out := make([]Category, len(categoryOrder))
 	for i, id := range categoryOrder {
@@ -157,16 +163,22 @@ func (a *API) categories(r *http.Request, c *cluster.Cluster, now time.Time) []C
 	for gvr, cat := range triageCategory {
 		catOf[gvr] = cat
 	}
+	clusterScoped := map[schema.GroupVersionResource]bool{gvrNodes: true, gvrNamespaces: true}
 	// Discovery is cached; the short bound only matters before its first fetch.
 	kctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if kinds, err := c.Kinds(kctx); err == nil {
 		for _, k := range kinds {
 			catOf[k.GVR()] = k.Category
+			clusterScoped[k.GVR()] = !k.Namespaced
 		}
 	}
 	for gvr, cat := range catOf {
-		n, ok := c.CachedCount(gvr)
+		scope := namespace
+		if clusterScoped[gvr] {
+			scope = ""
+		}
+		n, ok := c.CachedCount(gvr, scope)
 		if !ok {
 			continue
 		}
@@ -177,6 +189,9 @@ func (a *API) categories(r *http.Request, c *cluster.Cluster, now time.Time) []C
 		}
 	}
 	for _, it := range issues(c, now) {
+		if !inNamespace(it.Ref, namespace) {
+			continue
+		}
 		ct := byID[catOf[gvrOf(it.Ref)]]
 		if ct == nil || ct.Failing == nil {
 			continue

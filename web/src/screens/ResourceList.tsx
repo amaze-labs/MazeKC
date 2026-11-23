@@ -8,7 +8,7 @@ import { ApiError, groupOf } from '../lib/api'
 import { DASH } from '../lib/format'
 import { kindPlural } from '../lib/kinds'
 import { useWidth } from '../lib/media'
-import { useNamespace } from '../lib/namespace'
+import { getNamespace, useNamespace } from '../lib/namespace'
 import { backState } from '../lib/nav'
 import { clusterPath, refPath } from '../lib/paths'
 import { keys, useClusters, useKinds, useList } from '../lib/queries'
@@ -135,8 +135,8 @@ export function ListBody({
   const loaded = !!q.data && !q.data.forbidden
   useEffect(() => {
     if (!loaded) return
-    const kinds = qc.getQueryData<Kind[]>(keys.kinds(cluster))
-    if (kinds?.some((k) => k.group === group && k.resource === resource && k.count === null)) qc.invalidateQueries({ queryKey: keys.kinds(cluster) })
+    const kinds = qc.getQueryData<Kind[]>(keys.kinds(cluster, getNamespace(cluster)))
+    if (kinds?.some((k) => k.group === group && k.resource === resource && k.count === null)) qc.invalidateQueries({ queryKey: ['kinds', cluster] })
   }, [loaded, qc, cluster, group, resource])
 
   // "/" jumps to the filter, as on the desktop render.

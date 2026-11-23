@@ -64,9 +64,8 @@ func (a *API) handleList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ns := r.URL.Query().Get("namespace")
-	if ns != "" && !validNamespace(ns) {
-		writeError(w, http.StatusBadRequest, "invalid namespace")
+	ns, ok := namespaceQuery(w, r)
+	if !ok {
 		return
 	}
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
