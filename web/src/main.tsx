@@ -21,6 +21,10 @@ initTheme()
 // script: the server's CSP allows scripts from 'self' only.
 registerSW({ immediate: true })
 
+// iOS ignores user-scalable=no and touch-action for pinches: its own gesture
+// events are the only way to keep the app at 1:1.
+for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false })
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={makeQueryClient()}>
