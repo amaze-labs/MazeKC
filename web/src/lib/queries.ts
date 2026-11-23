@@ -18,13 +18,16 @@ import {
   listResources,
   search,
 } from './api'
+import { useNamespace } from './namespace'
 
 const g = (group: string) => groupOf(group)
 
 export const keys = {
   clusters: () => ['clusters'] as const,
-  overview: (c: string) => ['overview', c] as const,
-  kinds: (c: string) => ['kinds', c] as const,
+  /** ns "" = all namespaces; ['overview', c] alone matches every namespace. */
+  overview: (c: string, ns = '') => ['overview', c, ns] as const,
+  /** ns "" = all namespaces; ['kinds', c] alone matches every namespace. */
+  kinds: (c: string, ns = '') => ['kinds', c, ns] as const,
   /** ns "" = all namespaces; q "" = no server-side filter; node "" = any node, "_" = none (pods only). */
   list: (c: string, group: string, v: string, r: string, ns: string, q = '', node = '') =>
     ['list', c, g(group), v, r, ns, q, node] as const,
@@ -54,10 +57,29 @@ export function makeQueryClient() {
 
 export const useClusters = () => useQuery({ queryKey: keys.clusters(), queryFn: ({ signal }) => getClusters(signal) })
 
-export const useOverview = (c: string) =>
-  useQuery({ queryKey: keys.overview(c), queryFn: ({ signal }) => getOverview(c, signal), enabled: !!c })
+/** The cluster's overview, its counts in the namespace picked for it. */
+export function useOverview(c: string) {
+  const [ns] = useNamespace(c)
+  return useQuery({
+    queryKey: keys.overview(c, ns),
+    queryFn: ({ signal }) => getOverview(c, ns, signal),
+    enabled: !!c,
+    // While another namespace loads, keep this cluster's numbers rather than a skeleton.
+    placeholderData: (prev, q) => (q?.queryKey[1] === c ? prev : undefined),
+  })
+}
 
-export const useKinds = (c: string) => useQuery({ queryKey: keys.kinds(c), queryFn: ({ signal }) => getKinds(c, signal), enabled: !!c })
+/** The cluster's kinds, counted in the namespace picked for it. */
+export function useKinds(c: string) {
+  const [ns] = useNamespace(c)
+  return useQuery({
+    queryKey: keys.kinds(c, ns),
+    queryFn: ({ signal }) => getKinds(c, ns, signal),
+    enabled: !!c,
+    // While another namespace loads, keep this cluster's numbers rather than a skeleton.
+    placeholderData: (prev, q) => (q?.queryKey[1] === c ? prev : undefined),
+  })
+}
 
 export const useList = (c: string, group: string, v: string, r: string, ns = '', q = '', enabled = true, node = '') =>
   useQuery({

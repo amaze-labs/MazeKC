@@ -13,6 +13,9 @@ describe('affectedBy', () => {
     expect(affectedBy(keys.overview('homelab'), pods)).toBe(true)
     expect(affectedBy(keys.kinds('homelab'), pods)).toBe(true)
     expect(affectedBy(keys.overview('edge-pi'), pods)).toBe(false)
+    // Counted in a namespace or not, they are refetched alike.
+    expect(affectedBy(keys.overview('homelab', 'photo-ml'), pods)).toBe(true)
+    expect(affectedBy(keys.kinds('homelab', 'photo-ml'), pods)).toBe(true)
   })
   it('matches a list by group and resource, the core group whichever way it is written', () => {
     expect(affectedBy(keys.list('homelab', '', 'v1', 'pods', ''), pods)).toBe(true)

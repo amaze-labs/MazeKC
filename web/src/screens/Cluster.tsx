@@ -5,6 +5,7 @@ import { Box, Check, ChevronRight, CodeXml, Database, FileText, Network, Server,
 import type { Category, CategoryId, ClusterNode, ClusterSummary, Event, Kind, Overview, Quantity } from '../lib/api'
 import { ApiError } from '../lib/api'
 import { ago, byteUnit, bytes, cores, count, DASH, percent, shortVersion } from '../lib/format'
+import { useNamespace } from '../lib/namespace'
 import { categoryPath, listPath, refPath } from '../lib/paths'
 import { useKinds, useOverview } from '../lib/queries'
 import { clusterVerdict } from '../lib/sort'
@@ -249,9 +250,11 @@ function Resources({ c, categories, kinds }: { c: ClusterSummary; categories: Ca
   const total = known.reduce((n, k) => n + (k.count ?? 0), 0)
   const partial = known.length < categories.length
   const crds = kinds?.filter((k) => k.category === 'custom').length
+  // Only these counts follow the namespace picker; the cards above are the cluster's.
+  const [ns] = useNamespace(c.name)
   return (
     <>
-      <SectionHead title="Resources" aside={`${partial ? '≥ ' : ''}${total} objects`} />
+      <SectionHead title="Resources" aside={`${partial ? '≥ ' : ''}${total} objects${ns ? ` in ${ns}` : ''}`} />
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
         {categories.map((k) => {
           const meta = CATEGORY[k.id] ?? { title: k.id, icon: <Box size={16} />, note: '' }

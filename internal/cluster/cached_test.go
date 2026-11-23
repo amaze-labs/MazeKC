@@ -30,23 +30,29 @@ func TestCachedCount(t *testing.T) {
 	if c.Color() != "#123456" {
 		t.Fatalf("color = %q", c.Color())
 	}
-	if _, ok := c.CachedCount(podsGVR); ok {
+	if _, ok := c.CachedCount(podsGVR, ""); ok {
 		t.Fatal("pods counted before the cache synced")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c.Start(ctx)
 	eventually(t, 2*time.Second, "pods synced", func() bool {
-		n, ok := c.CachedCount(podsGVR)
+		n, ok := c.CachedCount(podsGVR, "")
 		return ok && n == 2
 	})
-	if _, ok := c.CachedCount(widgetsGVR); ok {
+	if n, ok := c.CachedCount(podsGVR, "edge"); !ok || n != 1 {
+		t.Fatalf("pods in edge = %d, %v; want 1, true", n, ok)
+	}
+	if n, ok := c.CachedCount(podsGVR, "nowhere"); !ok || n != 0 {
+		t.Fatalf("pods in nowhere = %d, %v; want 0, true", n, ok)
+	}
+	if _, ok := c.CachedCount(widgetsGVR, ""); ok {
 		t.Fatal("on-demand kind counted without an informer")
 	}
 	if _, _, err := c.List(ctx, widgetsGVR, ""); err != nil {
 		t.Fatal(err)
 	}
-	if n, ok := c.CachedCount(widgetsGVR); !ok || n != 1 {
+	if n, ok := c.CachedCount(widgetsGVR, "edge"); !ok || n != 1 {
 		t.Fatalf("widgets = %d, %v; want 1, true", n, ok)
 	}
 }

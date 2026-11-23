@@ -292,6 +292,81 @@ func TestOverviewCountsRunningInformers(t *testing.T) {
 	}
 }
 
+// The counters follow the namespace picked in the PWA: namespaced kinds count
+// that namespace only, cluster-scoped kinds and the summary stay cluster-wide.
+func TestCountsFollowNamespace(t *testing.T) {
+	relay := runningPod()
+	relay.Namespace, relay.Name, relay.UID = "edge", "relay-0", "uid-relay"
+	a, _ := fixture{kube: append(seedKube(), relay)}.start(t)
+	type category struct {
+		ID      string `json:"id"`
+		Count   *int   `json:"count"`
+		Failing *int   `json:"failing"`
+		Pending *int   `json:"pending"`
+	}
+	var ov struct {
+		Cluster    jsonSummary `json:"cluster"`
+		Nodes      []struct{}  `json:"nodes"`
+		Categories []category  `json:"categories"`
+	}
+	cat := func(id string) category {
+		for _, c := range ov.Categories {
+			if c.ID == id {
+				return c
+			}
+		}
+		t.Fatalf("category %s missing: %+v", id, ov.Categories)
+		return category{}
+	}
+	check := func(c category, count, failing, pending int) {
+		t.Helper()
+		if c.Count == nil || *c.Count != count || c.Failing == nil || *c.Failing != failing || c.Pending == nil || *c.Pending != pending {
+			t.Fatalf("%s = count %v failing %v pending %v; want %d %d %d", c.ID, c.Count, c.Failing, c.Pending, count, failing, pending)
+		}
+	}
+
+	get(t, a, "/api/clusters/homelab/overview", 200, &ov)
+	check(cat("workloads"), 5, 2, 1) // 4 pods + 1 deployment
+
+	get(t, a, "/api/clusters/homelab/overview?namespace=photo-ml", 200, &ov)
+	check(cat("workloads"), 4, 2, 1)
+
+	ov.Categories = nil
+	get(t, a, "/api/clusters/homelab/overview?namespace=edge", 200, &ov)
+	check(cat("workloads"), 1, 0, 0)
+	// Nodes and namespaces have no namespace: still the whole cluster, the
+	// node's DiskPressure included.
+	check(cat("cluster"), 2, 0, 1)
+	if ov.Cluster.Name != "homelab" || len(ov.Nodes) != 1 {
+		t.Fatalf("summary narrowed: %+v, %d nodes", ov.Cluster, len(ov.Nodes))
+	}
+
+	var kinds struct {
+		Kinds []struct {
+			Resource string `json:"resource"`
+			Group    string `json:"group"`
+			Count    *int   `json:"count"`
+			Issues   *int   `json:"issues"`
+		} `json:"kinds"`
+	}
+	get(t, a, "/api/clusters/homelab/kinds?namespace=edge", 200, &kinds)
+	for _, k := range kinds.Kinds {
+		switch k.Group + "/" + k.Resource {
+		case "/pods":
+			if k.Count == nil || *k.Count != 1 || k.Issues == nil || *k.Issues != 0 {
+				t.Fatalf("pods in edge = %v issues %v", k.Count, k.Issues)
+			}
+		case "/nodes":
+			if k.Count == nil || *k.Count != 1 || k.Issues == nil || *k.Issues != 1 {
+				t.Fatalf("nodes = %v issues %v", k.Count, k.Issues)
+			}
+		}
+	}
+
+	get(t, a, "/api/clusters/homelab/overview?namespace=Not_A_NS", 400, nil)
+	get(t, a, "/api/clusters/homelab/kinds?namespace=Not_A_NS", 400, nil)
+}
+
 func TestKindsHandler(t *testing.T) {
 	a, _ := fixture{}.start(t)
 	var body struct {

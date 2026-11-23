@@ -190,6 +190,23 @@ func gvrParam(w http.ResponseWriter, r *http.Request) (schema.GroupVersionResour
 	return schema.GroupVersionResource{Group: g, Version: v, Resource: res}, true
 }
 
+// namespaceQuery reads the optional ?namespace= of a request: "" = all.
+func namespaceQuery(w http.ResponseWriter, r *http.Request) (string, bool) {
+	ns := r.URL.Query().Get("namespace")
+	if ns != "" && !validNamespace(ns) {
+		writeError(w, http.StatusBadRequest, "invalid namespace")
+		return "", false
+	}
+	return ns, true
+}
+
+// inNamespace reports whether ref counts in namespace ("" = all): a
+// cluster-scoped object counts in every namespace, since its kind is only
+// ever counted cluster-wide.
+func inNamespace(ref Ref, namespace string) bool {
+	return namespace == "" || ref.Namespace == "" || ref.Namespace == namespace
+}
+
 // namespacePath reads a namespace path parameter: "_" is cluster-scoped ("").
 func namespacePath(w http.ResponseWriter, ns string) (string, bool) {
 	if ns == "_" {
