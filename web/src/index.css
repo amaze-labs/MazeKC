@@ -143,6 +143,8 @@ html {
   color-scheme: light;
   background: var(--color-ground);
   overscroll-behavior-y: none;
+  /* An app, not a page: scrolling only, no pinch or double-tap zoom. */
+  touch-action: pan-x pan-y;
 }
 html[data-theme='dark'] {
   color-scheme: dark;
