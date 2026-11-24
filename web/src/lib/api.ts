@@ -345,8 +345,9 @@ export const getKinds = (cluster: string, namespace = '', signal?: AbortSignal) 
 
 /**
  * `namespace` empty or undefined = all namespaces. `group` may be "" or
- * "core". `q` keeps the objects whose name or namespace contains it, on the
- * server, before the cap: it finds what a truncated list left out. `node`
+ * "core". `q` keeps the objects whose name, namespace, hint or a cell
+ * contains it, on the server, before the cap: it finds what a truncated list
+ * left out. `node`
  * (pods only) keeps the pods on that node, `_` the pods on none.
  */
 export const listResources = (
