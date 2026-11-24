@@ -16,6 +16,11 @@ import { chromium } from 'playwright'
 import sharp from 'sharp'
 
 const base = process.env.MAZEKC_URL ?? 'http://127.0.0.1:8080'
+// The dev harness only: a real installation must never end up in a picture.
+if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(base).hostname)) {
+  console.error(`MAZEKC_URL must point at the dev harness on loopback, not ${base}`)
+  process.exit(1)
+}
 const password = process.env.MAZEKC_PASSWORD ?? 'mazekc-dev-pw'
 const out = path.resolve(fileURLToPath(new URL('../../docs/images', import.meta.url)))
 mkdirSync(out, { recursive: true })

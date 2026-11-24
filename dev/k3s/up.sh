@@ -10,6 +10,9 @@ declare -A PORT=([homelab]=16443 [edge-pi]=26443)
 declare -A COLOR=([homelab]="#7b61ff" [edge-pi]="#2fb7a0" [staging]="#e8a33d")
 
 mkdir -p out/homelab out/edge-pi
+# k3s writes an admin kubeconfig readable by all (the containers run as
+# root, this script does not): keep other local users out of the directory.
+chmod 700 out
 docker compose up -d
 
 for c in homelab edge-pi; do
