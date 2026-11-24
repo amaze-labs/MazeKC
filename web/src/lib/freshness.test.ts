@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
 import { ApiError } from './api'
-import { detailNotice } from './freshness'
+import { detailNotice, lastKnown } from './freshness'
 
 const now = new Date('2026-11-22T12:00:00Z')
 const loaded = now.getTime() - 120_000
@@ -39,5 +39,19 @@ describe('detailNotice', () => {
       text: 'Not current · last loaded 2m ago',
     })
     expect(detailNotice({ error: new TypeError('Failed to fetch'), hasData: true, dataUpdatedAt: loaded }, now)?.kind).toBe('stale')
+  })
+})
+
+describe('lastKnown', () => {
+  it('says nothing for a reachable cluster, or one not probed yet', () => {
+    expect(lastKnown({ reachable: true, lastSeen: '2026-11-22T11:58:00Z' }, now)).toBe('')
+    expect(lastKnown({ reachable: false }, now)).toBe('')
+    expect(lastKnown(undefined, now)).toBe('')
+  })
+  it('gives the age of what an unreachable cluster last showed', () => {
+    expect(lastKnown({ reachable: false, lastSeen: '2026-11-22T11:55:00Z', error: 'timeout' }, now)).toBe('last known 5m ago')
+  })
+  it('says not reachable for a cluster that never answered', () => {
+    expect(lastKnown({ reachable: false, error: 'timeout' }, now)).toBe('not reachable')
   })
 })

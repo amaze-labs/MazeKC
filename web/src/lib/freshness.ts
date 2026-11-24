@@ -40,3 +40,17 @@ export function detailNotice(
   }
   return null
 }
+
+/**
+ * For a screen that gathers several clusters from the server's caches
+ * (Events, Attention, Search): how old a cluster's part is when the cluster
+ * does not answer — "last known 5m ago", or "not reachable" if it never
+ * answered — and "" while it answers or has not been probed yet (no error).
+ * The server keeps serving such a cluster's last known state: it must never
+ * read as live.
+ */
+export function lastKnown(c: Pick<ClusterSummary, 'reachable' | 'lastSeen' | 'error'> | undefined, now: Date = new Date()): string {
+  if (!c || c.reachable) return ''
+  if (c.lastSeen) return `last known ${ago(c.lastSeen, now)}`
+  return c.error ? 'not reachable' : ''
+}

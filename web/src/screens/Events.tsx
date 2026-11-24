@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useSearchParams } from 'react-router-dom'
 import { Check, WifiOff } from 'lucide-react'
+import { lastKnown } from '../lib/freshness'
 import { useClusters, useEvents } from '../lib/queries'
 import { liveLabel, useLive } from '../lib/stream'
 import { Card } from '../components/Card'
@@ -34,13 +35,21 @@ export function Events() {
       { replace: true },
     )
   const events = q.data ?? []
+  // The server answers from its caches, unreachable clusters included: their
+  // events are as old as their last contact, never live.
+  const down = (clusters.data ?? []).filter((c) => (!cluster || c.name === cluster) && lastKnown(c))
+  const only = cluster ? down.find((c) => c.name === cluster) : undefined
+  const label = only
+    ? liveLabel(live, { dataUpdatedAt: q.dataUpdatedAt, isError: q.isError, live: false, asOf: only.lastSeen || undefined })
+    : liveLabel(live, q)
 
   return (
     <div className="px-4 pb-6">
       <TopBar />
       <h1 className="t-title mt-2">Events</h1>
       <p className="t-sub mt-1">
-        {q.data ? `${events.length}${events.length >= 300 ? '+' : ''} ${type === 'Warning' ? 'warnings' : 'events'}` : '…'} · {cluster || 'all clusters'} · {liveLabel(live, q)}
+        {q.data ? `${events.length}${events.length >= 300 ? '+' : ''} ${type === 'Warning' ? 'warnings' : 'events'}` : '…'} · {cluster || 'all clusters'} · {label}
+        {!only && down.length > 0 && <span className="text-unknown"> · {down.map((c) => `${c.name} ${lastKnown(c)}`).join(' · ')}</span>}
       </p>
       <div className="mt-4">
         <Segmented

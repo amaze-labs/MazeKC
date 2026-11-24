@@ -2,8 +2,9 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Search as SearchIcon, SearchX, X } from 'lucide-react'
+import { lastKnown } from '../lib/freshness'
 import { refPath } from '../lib/paths'
-import { useSearch } from '../lib/queries'
+import { useClusters, useSearch } from '../lib/queries'
 import { Card } from '../components/Card'
 import { Chip } from '../components/Chip'
 import { Empty } from '../components/Empty'
@@ -31,6 +32,9 @@ export function Search() {
 
   const r = useSearch(q)
   const results = r.data ?? []
+  // Results come from the server's caches: an unreachable cluster's are its last known state.
+  const clusters = useClusters().data
+  const stale = (name: string) => lastKnown(clusters?.find((c) => c.name === name))
 
   return (
     <div className="px-4 pb-6">
@@ -91,7 +95,7 @@ export function Search() {
                       back="Search"
                       name={x.ref.name}
                       status={x.status}
-                      sub={[x.ref.kind, x.ref.namespace].filter(Boolean).join(' · ')}
+                      sub={[x.ref.kind, x.ref.namespace, stale(x.cluster)].filter(Boolean).join(' · ')}
                       aside={<Chip className="py-0!">{x.cluster}</Chip>}
                     />
                   </li>
