@@ -77,6 +77,7 @@ directory from the repository root:
 export MAZEKC_PASSWORD_HASH="$(go run ./cmd/mazekc hash)"
 export MAZEKC_SESSION_KEY="$(openssl rand -base64 32)"
 export MAZEKC_SECURE_COOKIE=false   # http://localhost only
+export VERSION=dev                  # optional: the version the binary reports
 cd docker && docker compose up --build
 ```
 

@@ -64,11 +64,12 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     env_file: .env
-    environment:
-      MAZEKC_CONFIG: /etc/mazekc/config.yaml
     volumes:
       - ./config.yaml:/etc/mazekc/config.yaml:ro
       - ./kubeconfigs:/etc/mazekc/kubeconfigs:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 ```
 
 and this as `config.yaml`, one entry per cluster:
