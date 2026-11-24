@@ -31,6 +31,7 @@ Indirect dependencies, pulled in by client-go:
 | `github.com/go-logr/logr`, `github.com/go-openapi/jsonpointer`, `github.com/go-openapi/jsonreference`, `github.com/go-openapi/swag`, `github.com/google/gnostic-models`, `github.com/modern-go/concurrent`, `github.com/modern-go/reflect2`, `go.yaml.in/yaml/v2`, `k8s.io/kube-openapi`, `sigs.k8s.io/json`, `sigs.k8s.io/randfill`, `sigs.k8s.io/structured-merge-diff/v6` | Apache-2.0 |
 | `github.com/google/uuid`, `github.com/munnerz/goautoneg`, `github.com/spf13/pflag`, `golang.org/x/net`, `golang.org/x/oauth2`, `golang.org/x/sys`, `golang.org/x/text`, `golang.org/x/time`, `google.golang.org/protobuf`, `gopkg.in/evanphx/json-patch.v4`, `gopkg.in/inf.v0` | BSD-3-Clause |
 | `github.com/davecgh/go-spew` | ISC |
+| `github.com/pmezard/go-difflib` | BSD-3-Clause |
 
 The Go standard library and runtime are BSD-3-Clause.
 
