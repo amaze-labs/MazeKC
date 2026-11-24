@@ -150,6 +150,7 @@ func runServe(args []string) error {
 		API:     api.New(manager, cfg.Secrets, log),
 		Static:  static,
 		Version: version,
+		HSTS:    secure,
 	})
 
 	srv := &http.Server{

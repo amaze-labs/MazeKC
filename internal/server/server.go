@@ -17,7 +17,14 @@ type Options struct {
 	API     http.Handler // every /api/ route except the ones below; behind the session
 	Static  http.Handler // the PWA, everything outside /api/
 	Version string
+	// HSTS sends Strict-Transport-Security: set it whenever the session
+	// cookie is Secure, i.e. MazeKC is served over HTTPS. Browsers ignore
+	// the header over plain HTTP.
+	HSTS bool
 }
+
+// hsts covers this host only: MazeKC cannot speak for its parent domain.
+const hsts = "max-age=31536000"
 
 // csp is strict on purpose: nothing but the app's own origin, no inline
 // script. React sets style attributes at runtime, hence style-src-attr only.
@@ -54,7 +61,7 @@ func New(opts Options) http.Handler {
 	mux.Handle("/api/", opts.Auth.Require(api))
 	mux.Handle("/", opts.Static)
 
-	return securityHeaders(noStoreAPI(mux))
+	return securityHeaders(noStoreAPI(mux), opts.HSTS)
 }
 
 // noStoreAPI guarantees no cluster state is ever cached by a browser or proxy.
@@ -67,9 +74,12 @@ func noStoreAPI(next http.Handler) http.Handler {
 	})
 }
 
-func securityHeaders(next http.Handler) http.Handler {
+func securityHeaders(next http.Handler, withHSTS bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
+		if withHSTS {
+			h.Set("Strict-Transport-Security", hsts)
+		}
 		h.Set("Content-Security-Policy", csp)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
