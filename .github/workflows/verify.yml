@@ -31,6 +31,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # nothing here pushes
 
       # The Go version comes from go.mod alone, so it cannot drift from what
       # the module declares. `-race` needs cgo, which the Dockerfile's alpine
@@ -59,6 +61,11 @@ jobs:
       - name: Test
         run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
 
+      # Known vulnerabilities in the standard library or a dependency that the
+      # code actually reaches; the Go patch level in go.mod is what it checks.
+      - name: Vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
       - name: Coverage summary
         run: go tool cover -func=coverage.out | tail -n 1 >> "$GITHUB_STEP_SUMMARY"
 
@@ -76,14 +83,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # nothing here pushes
 
-      # The runner's preinstalled Node: no extra action to pin, and the image
-      # job below builds the PWA again with the Dockerfile's own Node.
-      # Self-hosted runners have no preinstalled Node (GitHub's ubuntu-latest image did): install the current LTS.
+      # The same major as the Dockerfile's node image, so the gate and the
+      # release build run the same Node.
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: lts/*
+          node-version: 26
 
       - name: Node version
         run: node --version
@@ -110,6 +118,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # nothing here pushes
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -140,11 +150,13 @@ jobs:
       # mismatch between the build and the distroless runtime stage would only
       # show up here. The server refuses to start without a well-formed bcrypt
       # hash: this one is of a throwaway string (ci-smoke-password-not-used)
-      # and the container never outlives the job. The SECURE_COOKIE flag only
+      # and the container is removed when the step ends, however it ends. The SECURE_COOKIE flag only
       # matters for the browser.
       - name: Smoke-test the image
         run: |
           set -eu
+          name="mazekc-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
           cat > "$RUNNER_TEMP/config.yaml" <<'EOF'
           clusters:
             - name: nowhere
@@ -164,7 +176,7 @@ jobs:
               context: { cluster: nowhere, user: nobody }
           current-context: nowhere
           EOF
-          docker run -d --name smoke -p 8080:8080 \
+          docker run -d --name "$name" -p 127.0.0.1::8080 \
             -e MAZEKC_CONFIG=/etc/mazekc/config.yaml \
             -e MAZEKC_PASSWORD_HASH='$2a$12$zHU1ANxLayFRsAMffyGGGudRRHkklGXFL6011DQfk4r5mSNGV1AN.' \
             -e MAZEKC_SESSION_KEY="$(head -c 32 /dev/urandom | base64)" \
@@ -172,17 +184,18 @@ jobs:
             -v "$RUNNER_TEMP/kubeconfig.yaml:/etc/mazekc/kubeconfig.yaml:ro" \
             --read-only --cap-drop ALL --security-opt no-new-privileges:true \
             mazekc:ci
+          url="http://$(docker port "$name" 8080/tcp | head -n 1)"
           for _ in $(seq 1 30); do
-            if code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz 2>/dev/null) && [ "$code" = "200" ]; then
-              body=$(curl -fsS http://127.0.0.1:8080/api/version)
+            if code=$(curl -s -o /dev/null -w '%{http_code}' "$url/healthz" 2>/dev/null) && [ "$code" = "200" ]; then
+              body=$(curl -fsS "$url/api/version")
               echo "$body"
               case "$body" in
                 *'"version":"ci-smoke"'*) echo "Image starts and reports its version."; exit 0 ;;
-                *) echo "::error::/api/version did not report version ci-smoke"; docker logs smoke; exit 1 ;;
+                *) echo "::error::/api/version did not report version ci-smoke"; docker logs "$name"; exit 1 ;;
               esac
             fi
             sleep 1
           done
           echo "::error::/healthz never answered"
-          docker logs smoke
+          docker logs "$name"
           exit 1
