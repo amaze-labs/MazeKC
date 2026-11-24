@@ -3,7 +3,7 @@
 #      red suite stops here and nothing is published;
 #   1. compute the next version from the latest semver tag plus the commits after
 #      it, one bump per commit (type!: major, feat: minor, anything else: patch
-#      — see .github/scripts/next-version.sh, the same script as IPMaze's);
+#      — see .github/scripts/next-version.sh, derived from IPMaze's);
 #   2. publish the image as <version> and latest. It is rebuilt when something
 #      that ends up in it changed since the previous release, otherwise the
 #      previous release is retagged;
