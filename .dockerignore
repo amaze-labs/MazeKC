@@ -3,3 +3,7 @@ web/node_modules
 internal/web/dist
 docs
 *.md
+dev
+kubeconfigs
+config.yaml
+.env
