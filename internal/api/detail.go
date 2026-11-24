@@ -170,7 +170,9 @@ func (a *API) owners(ctx context.Context, c *cluster.Cluster, rs *resolver, obj 
 		seen[string(or.UID)] = true
 		ref := rs.ref(or.APIVersion, or.Kind, m.GetNamespace(), or.Name)
 		out = append(out, ref)
-		if !validName(ref.Name) || ref.Resource == "" {
+		// The reference comes from the object, not from discovery: check it
+		// as strictly as a path parameter before it reaches the client.
+		if !validRef(ref) {
 			break
 		}
 		sub, cancel := context.WithTimeout(ctx, relatedTimeout)

@@ -1112,3 +1112,30 @@ func TestStreamHeartbeatAndDisconnect(t *testing.T) {
 	// leak, and the subscriber count drops back to zero.
 	waitFor(t, 2*time.Second, "unsubscribe", func() bool { return a.streams.Load() == 0 })
 }
+
+func TestValidRef(t *testing.T) {
+	ok := Ref{Group: "apps", Version: "v1", Resource: "replicasets", Kind: "ReplicaSet", Namespace: "media", Name: "web-7d9f"}
+	if !validRef(ok) {
+		t.Fatalf("validRef(%+v) = false, want true", ok)
+	}
+	core := Ref{Version: "v1", Resource: "nodes", Name: "edge-pi-01"}
+	if !validRef(core) {
+		t.Fatalf("validRef(%+v) = false, want true", core)
+	}
+	for name, mut := range map[string]func(*Ref){
+		"group with a slash":    func(r *Ref) { r.Group = "apps/../x" },
+		"version with a slash":  func(r *Ref) { r.Version = "v1/x" },
+		"empty version":         func(r *Ref) { r.Version = "" },
+		"resource with a slash": func(r *Ref) { r.Resource = "pods/exec" },
+		"empty resource":        func(r *Ref) { r.Resource = "" },
+		"upper-case namespace":  func(r *Ref) { r.Namespace = "Media" },
+		"dot-dot name":          func(r *Ref) { r.Name = ".." },
+		"name with a slash":     func(r *Ref) { r.Name = "a/b" },
+	} {
+		r := ok
+		mut(&r)
+		if validRef(r) {
+			t.Errorf("%s: validRef(%+v) = true, want false", name, r)
+		}
+	}
+}

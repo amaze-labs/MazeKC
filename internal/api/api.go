@@ -158,6 +158,14 @@ func validGroup(g string) bool {
 	return g == "core" || (len(g) <= 253 && len(validation.IsDNS1123Subdomain(g)) == 0)
 }
 
+// validRef reports whether every part of ref passes the checks the path
+// parameters get, so a Ref read from an object (an owner reference) can be
+// looked up like one from a URL.
+func validRef(r Ref) bool {
+	return (r.Group == "" || validGroup(r.Group)) && validResource(r.Version) && validResource(r.Resource) &&
+		(r.Namespace == "" || validNamespace(r.Namespace)) && validName(r.Name)
+}
+
 // clusterParam returns the cluster named by the {c} path parameter, or
 // answers 400/404 and returns nil.
 func (a *API) clusterParam(w http.ResponseWriter, r *http.Request) *cluster.Cluster {
