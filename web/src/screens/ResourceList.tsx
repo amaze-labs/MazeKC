@@ -123,6 +123,8 @@ export function ListBody({
   const serverFilter = !!base.data?.truncated && serverQ !== ''
   const filtered = useList(cluster, group, version, resource, scopedNs, serverQ, serverFilter, node)
   const q = serverFilter && filtered.data ? filtered : base
+  // An empty answer to the server's filter means nothing matched, not an empty kind.
+  const filteredOnServer = q === filtered
   const [sort, setSort] = useState<SortBy>('issues')
   const box = useRef<HTMLDivElement>(null)
   const width = useWidth(box)
@@ -176,7 +178,7 @@ export function ListBody({
         The cluster does not let MazeKC list {kindName.toLowerCase()}. Grant <span className="t-mono">list</span> and <span className="t-mono">watch</span> on them to its account to see them here.
       </Empty>
     )
-  } else if (q.data && q.data.items.length === 0) {
+  } else if (q.data && q.data.items.length === 0 && !filteredOnServer) {
     body = (
       <Empty icon={<Inbox size={22} />} title={`No ${kindName.toLowerCase()}${scopedNs ? ` in ${scopedNs}` : ''}`}>
         {scopedNs ? (

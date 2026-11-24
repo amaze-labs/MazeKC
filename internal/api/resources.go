@@ -52,8 +52,9 @@ type List struct {
 }
 
 // handleList: GET /api/clusters/{c}/r/{g}/{v}/{res}?namespace=&q=&node=
-// q keeps the objects whose name or namespace contains it (case-insensitive),
-// before the cap: on a list too long to send whole, it finds what was cut.
+// q keeps the objects whose name, namespace, hint or a cell contains it
+// (case-insensitive; the PWA's own filter matches the same fields), before
+// the cap: on a list too long to send whole, it finds what was cut.
 // node, for pods only, keeps the pods on that node; "_" the pods on none.
 func (a *API) handleList(w http.ResponseWriter, r *http.Request) {
 	c := a.clusterParam(w, r)
@@ -109,9 +110,11 @@ func (a *API) handleList(w http.ResponseWriter, r *http.Request) {
 	now := a.now()
 	out.Live = live
 	type row struct {
-		obj runtime.Object
-		m   metav1.Object
-		st  status.Status
+		obj   runtime.Object
+		m     metav1.Object
+		st    status.Status
+		cells map[string]string // computed for a q filter, else only for what is sent
+		hint  string
 	}
 	rows := make([]row, 0, len(objs))
 	for _, obj := range objs {
@@ -119,13 +122,17 @@ func (a *API) handleList(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			continue
 		}
-		if q != "" && !strings.Contains(strings.ToLower(m.GetName()), q) && !strings.Contains(strings.ToLower(m.GetNamespace()), q) {
-			continue
-		}
 		if node != "" && !onNode(obj, node) {
 			continue
 		}
-		rows = append(rows, row{obj, m, statusOf(c, obj, now)})
+		r := row{obj: obj, m: m, st: statusOf(c, obj, now)}
+		if q != "" {
+			r.cells, r.hint = status.Cells(obj, now), status.HintFor(obj, r.st)
+			if !matchesQuery(q, m.GetName(), m.GetNamespace(), r.hint, r.cells) {
+				continue
+			}
+		}
+		rows = append(rows, r)
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
@@ -145,12 +152,31 @@ func (a *API) handleList(w http.ResponseWriter, r *http.Request) {
 	// Cells and hints only for what is sent.
 	out.Items = make([]Item, 0, len(rows))
 	for _, r := range rows {
+		if r.cells == nil {
+			r.cells, r.hint = status.Cells(r.obj, now), status.HintFor(r.obj, r.st)
+		}
 		out.Items = append(out.Items, Item{
 			Name: r.m.GetName(), Namespace: r.m.GetNamespace(), Status: r.st,
-			Created: rfc3339(r.m.GetCreationTimestamp().Time), Cells: status.Cells(r.obj, now), Hint: status.HintFor(r.obj, r.st),
+			Created: rfc3339(r.m.GetCreationTimestamp().Time), Cells: r.cells, Hint: r.hint,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// matchesQuery reports whether q (lower case) is in the name, namespace,
+// hint or a cell value, ignoring case.
+func matchesQuery(q, name, namespace, hint string, cells map[string]string) bool {
+	for _, v := range []string{name, namespace, hint} {
+		if strings.Contains(strings.ToLower(v), q) {
+			return true
+		}
+	}
+	for _, v := range cells {
+		if strings.Contains(strings.ToLower(v), q) {
+			return true
+		}
+	}
+	return false
 }
 
 // noNode is the node filter that keeps the pods no node runs.

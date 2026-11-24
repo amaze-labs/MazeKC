@@ -65,5 +65,11 @@ func TestListCappedWorstFirst(t *testing.T) {
 	if l.Total != 1 || l.Truncated != nil || l.names() != "ok:web-0" {
 		t.Fatalf("q=web = total %d, truncated %v, %s", l.Total, l.Truncated, l.names())
 	}
+	// It also matches the hint and the cells, like the PWA's filter.
+	l = cappedList{}
+	get(t, a, path+"&q=RESTARTS", 200, &l)
+	if l.Total != 1 || l.names() != "bad:trainer-7d9f-abcde" {
+		t.Fatalf("q=restarts (a hint) = total %d, %s", l.Total, l.names())
+	}
 	get(t, a, path+"&q="+strings.Repeat("x", 254), 400, nil)
 }
