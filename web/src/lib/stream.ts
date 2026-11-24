@@ -10,7 +10,10 @@
  *   cluster's overview and kinds, the lists of that kind, the details in
  *   that namespace (their related objects live there); the events lists for
  *   a change to events; attention and the clusters list for a change to a
- *   triage kind. A change to events refreshes a detail only while its
+ *   triage kind, and the search results for a change to a triage kind or a
+ *   namespace. A pod's detail also follows its nodes, a claim's its
+ *   volumes (the cluster-scoped objects it shows). A change to events
+ *   refreshes a detail only while its
  *   Events tab is open (watchDetailEvents): events change all the time in a
  *   busy namespace, and every other tab would refetch for nothing.
  *
@@ -26,6 +29,8 @@ import { ago } from './format'
 
 /** The kinds the server caches for triage, as group/resource: their changes move attention and the cluster summaries. */
 const TRIAGE = new Set(['/pods', '/nodes', 'apps/deployments', 'apps/statefulsets', 'apps/daemonsets', 'batch/jobs', 'batch/cronjobs'])
+/** What a cluster-scoped change can move in a namespaced detail: the related objects it shows (podRelated, the PVC's bound-to). */
+const SHOWN_ACROSS: Record<string, string> = { pods: 'nodes', persistentvolumeclaims: 'persistentvolumes' }
 const isEvents = (ch: Changed) => ch.resource === 'events' && (ch.group === '' || ch.group === 'events.k8s.io')
 
 /**
@@ -38,6 +43,9 @@ export function affectedBy(key: QueryKey, ch: Changed, eventsShown = false): boo
     case 'attention':
     case 'clusters':
       return TRIAGE.has(`${ch.group}/${ch.resource}`)
+    case 'search':
+      // ['search', q]: names and statuses of the cached triage set, namespaces included.
+      return TRIAGE.has(`${ch.group}/${ch.resource}`) || (ch.group === '' && ch.resource === 'namespaces')
     case 'podgrid':
       // Counts of pods per node: only pods and nodes move it.
       return ch.group === '' && (ch.resource === 'pods' || ch.resource === 'nodes')
@@ -60,6 +68,10 @@ export function affectedBy(key: QueryKey, ch: Changed, eventsShown = false): boo
       const scope = ns === '_' ? '' : ns
       // A cluster-scoped object's events (a node's) live in any namespace.
       if (isEvents(ch)) return eventsShown && (scope === '' || scope === ch.namespace)
+      // ['detail', cluster, group, version, resource, ns, name]
+      if (scope !== '' && ch.namespace === '' && ch.group === '' && groupOf(String(key[2])) === '') {
+        return SHOWN_ACROSS[String(key[4])] === ch.resource
+      }
       return scope === ch.namespace
     }
     default:
@@ -142,7 +154,7 @@ export function liveLabel(live: LiveState, loaded: Loaded, now: Date = new Date(
 }
 
 /** What every `clusters` event makes stale (only the active queries refetch). */
-const CLUSTER_WIDE: QueryKey[] = [['clusters'], ['attention'], ['podgrid'], ['overview'], ['events'], ['list'], ['detail'], ['kinds']]
+const CLUSTER_WIDE: QueryKey[] = [['clusters'], ['attention'], ['podgrid'], ['overview'], ['events'], ['list'], ['detail'], ['kinds'], ['search']]
 
 /**
  * Starts following /api/stream for as long as the session lasts. Returns the

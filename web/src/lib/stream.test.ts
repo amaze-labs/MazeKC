@@ -44,6 +44,22 @@ describe('affectedBy', () => {
     expect(affectedBy(node, { ...ev, namespace: 'default' })).toBe(false)
     expect(affectedBy(node, { ...ev, namespace: 'default' }, true)).toBe(true)
   })
+  it("refreshes a pod's detail when its node changes, a claim's when its volume does", () => {
+    const pod = keys.detail('homelab', '', 'v1', 'pods', 'media', 'photo-ml-0')
+    const pvc = keys.detail('homelab', 'core', 'v1', 'persistentvolumeclaims', 'media', 'photos')
+    const pv = { cluster: 'homelab', group: '', version: 'v1', resource: 'persistentvolumes', namespace: '' }
+    expect(affectedBy(pod, nodes)).toBe(true)
+    expect(affectedBy(pod, pv)).toBe(false)
+    expect(affectedBy(pvc, pv)).toBe(true)
+    expect(affectedBy(pvc, nodes)).toBe(false)
+    expect(affectedBy(keys.detail('homelab', 'apps', 'v1', 'deployments', 'media', 'photo-ml'), nodes)).toBe(false)
+    expect(affectedBy(keys.detail('edge-pi', '', 'v1', 'pods', 'media', 'photo-ml-0'), nodes)).toBe(false)
+  })
+  it('refreshes search results on a change to a triage kind or a namespace', () => {
+    expect(affectedBy(keys.search('photo'), pods)).toBe(true)
+    expect(affectedBy(keys.search('photo'), { ...nodes, resource: 'namespaces' })).toBe(true)
+    expect(affectedBy(keys.search('photo'), { ...pods, resource: 'configmaps' })).toBe(false)
+  })
   it('tracks which details show their events', () => {
     const key = keys.detail('homelab', '', 'v1', 'pods', 'media', 'photo-ml-0')
     expect(eventsShown(key)).toBe(false)
@@ -100,9 +116,6 @@ describe('affectedBy', () => {
   it('refreshes a node-filtered pod list like the list it filters', () => {
     const ch = { cluster: 'homelab', group: '', version: 'v1', resource: 'pods', namespace: 'media' }
     expect(affectedBy(keys.list('homelab', '', 'v1', 'pods', '', '', 'worker-03'), ch)).toBe(true)
-  })
-  it('never touches search', () => {
-    expect(affectedBy(keys.search('photo'), pods)).toBe(false)
   })
 })
 
@@ -225,7 +238,7 @@ describe('startStream', () => {
     FakeES.all[0].open()
     FakeES.all[0].listeners.get('clusters')!({ data: '{}' })
     const invalidated = invalidate.mock.calls.map((c) => (c[0] as { queryKey: readonly unknown[] }).queryKey[0])
-    expect(invalidated).toEqual(expect.arrayContaining(['clusters', 'attention', 'podgrid', 'overview', 'events', 'list', 'detail', 'kinds']))
+    expect(invalidated).toEqual(expect.arrayContaining(['clusters', 'attention', 'podgrid', 'overview', 'events', 'list', 'detail', 'kinds', 'search']))
     // Prefixes: each key covers every query of its kind.
     for (const c of invalidate.mock.calls) expect((c[0] as { queryKey: readonly unknown[] }).queryKey).toHaveLength(1)
   })
@@ -237,7 +250,7 @@ describe('startStream', () => {
     const { predicate } = invalidate.mock.calls[0][0] as { predicate: (q: { queryKey: readonly unknown[] }) => boolean }
     expect(predicate({ queryKey: keys.attention() })).toBe(true)
     expect(predicate({ queryKey: keys.list('homelab', '', 'v1', 'pods', '') })).toBe(true)
-    expect(predicate({ queryKey: keys.search('x') })).toBe(false)
+    expect(predicate({ queryKey: keys.search('x') })).toBe(true)
   })
 
   it('does not refetch an open detail on every new event unless its Events tab shows them', () => {
