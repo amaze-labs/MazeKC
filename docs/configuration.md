@@ -68,7 +68,7 @@ credentials inside the kubeconfig work, and so does a proxy URL.
 | `MAZEKC_CONFIG` | no | `/etc/mazekc/config.yaml` | path of the config file (the `-config` flag overrides it) |
 | `MAZEKC_PASSWORD_HASH` | yes | — | bcrypt hash of the sign-in password, from `mazekc hash`; the server refuses to start when it is not a well-formed bcrypt hash (usually a `.env` value without single quotes, whose `$` signs were expanded) |
 | `MAZEKC_SESSION_KEY` | yes | — | base64 of at least 32 bytes: signs the session cookies (`openssl rand -base64 32`) |
-| `MAZEKC_SECURE_COOKIE` | no | secure | the exact value `false` drops the cookie's `Secure` attribute, for `http://localhost` trials; any other value, or none, keeps it |
+| `MAZEKC_SECURE_COOKIE` | no | secure | the exact value `false` drops the cookie's `Secure` attribute, and turns off the `Strict-Transport-Security` header, for `http://localhost` trials; any other value, or none, keeps both |
 
 There is one password and one user: MazeKC is a personal instrument, not a
 multi-user service. `mazekc hash` refuses passwords shorter than 12

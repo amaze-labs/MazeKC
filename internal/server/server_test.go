@@ -154,6 +154,17 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 }
 
+func TestHSTSFollowsTheOption(t *testing.T) {
+	sessions, _ := auth.NewSessions([]byte("0123456789abcdef0123456789abcdef"), true, "hash")
+	for _, on := range []bool{true, false} {
+		h := New(Options{Auth: auth.NewHandler("x", sessions), Static: http.NotFoundHandler(), Version: "t", HSTS: on})
+		got := do(h, "GET", "/healthz", nil).Header().Get("Strict-Transport-Security")
+		if want := map[bool]string{true: hsts, false: ""}[on]; got != want {
+			t.Errorf("HSTS %v: Strict-Transport-Security = %q, want %q", on, got, want)
+		}
+	}
+}
+
 func TestStaticServedWithoutSession(t *testing.T) {
 	h, _ := testHandler(t)
 	rec := do(h, "GET", "/clusters/x", nil)

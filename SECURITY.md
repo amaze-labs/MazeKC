@@ -101,6 +101,8 @@ These are documented choices:
   need it.
 - **Plain HTTP when `MAZEKC_SECURE_COOKIE=false`.** That switch exists for
   `http://localhost`; with it, the session cookie can cross the network in
-  clear text. Never set it behind a real hostname.
+  clear text, and MazeKC stops sending `Strict-Transport-Security` (otherwise
+  sent with a one-year `max-age`, for this host only). Never set it behind a
+  real hostname.
 - **Pod logs can contain anything** an application wrote, secrets included.
   MazeKC shows them to a signed-in session as it receives them.
