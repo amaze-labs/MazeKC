@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Check, WifiOff } from 'lucide-react'
 import type { AttentionItem } from '../lib/api'
 import { foldedNote } from '../lib/attention'
+import { lastKnown } from '../lib/freshness'
 import { age, ago } from '../lib/format'
 import { clusterPath, refPath } from '../lib/paths'
 import { useAttention } from '../lib/queries'
@@ -27,6 +28,8 @@ export function Attention() {
   const groups = new Map<string, AttentionItem[]>()
   for (const it of a?.items ?? []) groups.set(it.cluster, [...(groups.get(it.cluster) ?? []), it])
   const total = (a?.items.length ?? 0) + (a?.unreachable.length ?? 0)
+  // An unreachable cluster's items are its last known state: its group says how old.
+  const stale = new Map((a?.unreachable ?? []).map((u) => [u.cluster, lastKnown({ reachable: false, lastSeen: u.lastSeen || undefined, error: u.error || 'not reachable' })]))
 
   return (
     <div className="px-4 pb-6">
@@ -77,7 +80,7 @@ export function Attention() {
         <div key={cluster}>
           <SectionHead
             title={cluster}
-            aside={items.length}
+            aside={stale.get(cluster) ? `${items.length} · ${stale.get(cluster)}` : items.length}
             action={
               <Link to={clusterPath(cluster)} className="t-mono text-[11px] text-muted">
                 cluster ›
