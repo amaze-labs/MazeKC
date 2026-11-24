@@ -1,19 +1,24 @@
+# Builds the image from this repository. Defaults live in the code and the
+# Dockerfile: this file only passes variables through, failing fast on the
+# required ones.
 services:
   mazekc:
     build:
       context: ..
       dockerfile: docker/Dockerfile
       args:
-        VERSION: ${MAZEKC_VERSION:-dev}
-    image: mazekc:${MAZEKC_VERSION:-dev}
+        - VERSION   # from the shell when set, else the Dockerfile's default
+    image: mazekc:local
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
-      MAZEKC_CONFIG: /etc/mazekc/config.yaml
       MAZEKC_PASSWORD_HASH: ${MAZEKC_PASSWORD_HASH:?run "mazekc hash" and export it}
       MAZEKC_SESSION_KEY: ${MAZEKC_SESSION_KEY:?run "openssl rand -base64 32" and export it}
-      MAZEKC_SECURE_COOKIE: ${MAZEKC_SECURE_COOKIE:-}
+      MAZEKC_SECURE_COOKIE:   # from the shell when set
     volumes:
       - ../config.yaml:/etc/mazekc/config.yaml:ro
       - ../kubeconfigs:/etc/mazekc/kubeconfigs:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
