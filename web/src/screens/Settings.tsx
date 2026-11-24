@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { LogOut } from 'lucide-react'
 import { getVersion } from '../lib/api'
@@ -18,6 +19,11 @@ export function Settings() {
   const clusters = useClusters()
   const version = useQuery({ queryKey: ['version'], queryFn: getVersion, staleTime: Infinity, refetchInterval: false })
   const { logout } = useAuth()
+  const [signOutError, setSignOutError] = useState('')
+  const signOut = () => {
+    setSignOutError('')
+    logout().catch(() => setSignOutError('Not signed out: the server did not answer. Try again once it can be reached.'))
+  }
 
   return (
     <div className="px-4 pb-6">
@@ -74,11 +80,16 @@ export function Settings() {
 
       <button
         type="button"
-        onClick={() => logout()}
+        onClick={signOut}
         className="mt-7 flex h-11 w-full items-center justify-center gap-2 rounded-control border border-edge bg-card text-[14px] font-semibold text-text"
       >
         <LogOut size={16} aria-hidden="true" /> Sign out
       </button>
+      {signOutError && (
+        <p role="alert" className="t-mono mt-3 text-[12px] text-bad">
+          {signOutError}
+        </p>
+      )}
     </div>
   )
 }

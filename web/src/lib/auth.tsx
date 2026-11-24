@@ -37,12 +37,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthenticated(true)
   }, [])
 
+  // Only the server can end the session: its cookie is HttpOnly. If the
+  // request fails the session goes on, so the app stays signed in and the
+  // error reaches the caller instead of a login screen that would lie.
   const logout = useCallback(async () => {
-    try {
-      await apiLogout()
-    } finally {
-      signedOut()
-    }
+    await apiLogout()
+    signedOut()
   }, [signedOut])
 
   return <Ctx.Provider value={{ authenticated, login, logout }}>{children}</Ctx.Provider>
