@@ -8,10 +8,8 @@ root="$(dirname "$here")"
 cd "$root"
 [ -f dev/config.yaml ] || { echo "run dev/k3s/up.sh first" >&2; exit 1; }
 
-# The web is a placeholder until Task 6; don't fail the run on it.
-if [ -f web/package.json ]; then
-  (cd web && npm install --no-audit --no-fund && npm run build) || echo "warning: web build failed; serving what is embedded" >&2
-fi
+# A failed web build stops here: the binary would embed a stale PWA.
+(cd web && npm install --no-audit --no-fund && npm run build)
 
 mkdir -p dev/bin
 CGO_ENABLED=0 go build -o dev/bin/mazekc ./cmd/mazekc
