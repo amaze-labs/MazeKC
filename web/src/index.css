@@ -278,6 +278,21 @@ svg {
   }
 }
 
+/* The selected row at a card's top or bottom edge: its ring follows the
+   card's corners (the card's radius less its hairline) instead of being cut
+   square by them. Rows sit in the card as card > list > row or
+   card > list > li > row. */
+.card > :first-child > [aria-current='true']:first-child,
+.card > :first-child > :first-child > [aria-current='true'] {
+  border-top-left-radius: calc(var(--radius-card) - 1px);
+  border-top-right-radius: calc(var(--radius-card) - 1px);
+}
+.card > :last-child > [aria-current='true']:last-child,
+.card > :last-child > :last-child > [aria-current='true'] {
+  border-bottom-left-radius: calc(var(--radius-card) - 1px);
+  border-bottom-right-radius: calc(var(--radius-card) - 1px);
+}
+
 /* The icon button of the top bar. */
 .ib {
   width: 36px;
