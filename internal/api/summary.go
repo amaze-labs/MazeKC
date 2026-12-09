@@ -37,6 +37,9 @@ type ClusterUsage struct {
 type NodeCounts struct {
 	Total int `json:"total"`
 	Ready int `json:"ready"`
+	// Status is the "ready/total nodes ready" badge; omitted while the
+	// cluster is unreachable or has no node.
+	Status *status.Status `json:"status,omitempty"`
 }
 
 // PodCounts counts pods by state.
@@ -66,6 +69,7 @@ type Summary struct {
 	LatencyMs    *int          `json:"latencyMs,omitempty"`
 	Version      string        `json:"version,omitempty"`
 	Distribution string        `json:"distribution,omitempty"`
+	Status       status.Status `json:"status"`
 	Nodes        NodeCounts    `json:"nodes"`
 	Pods         PodCounts     `json:"pods"`
 	Namespaces   int           `json:"namespaces"`
@@ -107,6 +111,14 @@ func Summarize(c *cluster.Cluster, now time.Time) Summary {
 	s.Issues = len(items)
 	if len(items) > 0 {
 		s.TopIssue = &Issue{Ref: items[0].Ref, Status: items[0].Status}
+	}
+	s.Status = status.Cluster(status.ClusterCounts{
+		Reachable: s.Reachable, Synced: s.Synced,
+		NodesTotal: s.Nodes.Total, NodesReady: s.Nodes.Ready,
+		PodsFailing: s.Pods.Failing, Issues: s.Issues,
+	})
+	if s.Reachable && s.Nodes.Total > 0 {
+		s.Nodes.Status = new(status.ClusterNodes(s.Nodes.Ready, s.Nodes.Total))
 	}
 	return s
 }

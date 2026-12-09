@@ -7,7 +7,6 @@ import { ago, shortVersion } from '../lib/format'
 import { setNamespace } from '../lib/namespace'
 import { clusterPath, listPath, podsOnNodePath, refPath } from '../lib/paths'
 import { CELL_ORDER, CELL_WORD, cellRuns, cellTotal, groupLabel, legendTotals, type CellState } from '../lib/podgrid'
-import { clusterVerdict } from '../lib/sort'
 import { DOT, TEXT } from '../lib/tone'
 import { Badge } from './Badge'
 import { Card } from './Card'
@@ -151,7 +150,7 @@ function NamespaceRows({ g }: { g: Grid }) {
 }
 
 function ClusterCard({ s, g, group }: { s: ClusterSummary; g?: Grid; group: GridGroup }) {
-  const verdict = clusterVerdict(s)
+  const verdict = s.status
   const counts = g?.counts
   const total = counts ? cellTotal(counts) : s.pods.total
   const dist = s.distribution && s.version ? `${s.distribution} ${shortVersion(s.version)}` : shortVersion(s.version)

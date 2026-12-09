@@ -11,7 +11,7 @@ import { useNamespace } from '../lib/namespace'
 import { categoryPath, clusterPath, DETAIL_ROUTE, LIST_ROUTES, listPath } from '../lib/paths'
 import { useClusters, useKinds } from '../lib/queries'
 import { SelectedPath } from '../lib/selected'
-import { clusterVerdict, sortClusters } from '../lib/sort'
+import { sortClusters } from '../lib/sort'
 import { DOT } from '../lib/tone'
 import { ScreenRoutes } from '../routes'
 import { ResourceDetail } from '../screens/ResourceDetail'
@@ -134,7 +134,7 @@ function Rail({ current, location, attention }: { current: string; location: Loc
 }
 
 function ClusterLink({ c, on }: { c: ClusterSummary; on: boolean }) {
-  const v = clusterVerdict(c)
+  const v = c.status
   return (
     <Link
       to={clusterPath(c.name)}

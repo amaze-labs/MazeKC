@@ -7,7 +7,7 @@ import { ago, bytes, count, DASH, percent, shortVersion } from '../lib/format'
 import { clusterPath, refPath } from '../lib/paths'
 import { useClusterView, useGridGroup, type ClusterView, type GridGroup } from '../lib/clusterView'
 import { useClusters, usePodGrid } from '../lib/queries'
-import { clusterVerdict, sortClusters } from '../lib/sort'
+import { sortClusters } from '../lib/sort'
 import { liveLabel, useLive } from '../lib/stream'
 import { Badge } from '../components/Badge'
 import { Card, SectionHead } from '../components/Card'
@@ -176,7 +176,7 @@ function Tile({ n, label, note, fill, alarm = false }: { n: number; label: strin
 }
 
 function ClusterCard({ c }: { c: ClusterSummary }) {
-  const verdict = clusterVerdict(c)
+  const verdict = c.status
   const dist = c.distribution && c.version ? `${c.distribution} ${shortVersion(c.version)}` : c.version ? shortVersion(c.version) : ''
   const counts = join([
     dist,

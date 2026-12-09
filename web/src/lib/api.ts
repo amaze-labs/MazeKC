@@ -56,7 +56,10 @@ export interface ClusterSummary {
   latencyMs?: number
   version?: string
   distribution?: string
-  nodes: { total: number; ready: number }
+  /** The cluster's one badge, computed by the server. */
+  status: Status
+  /** status: the "ready/total nodes ready" badge; absent while unreachable or without nodes. */
+  nodes: { total: number; ready: number; status?: Status }
   pods: { total: number; running: number; pending: number; failing: number; completed: number }
   namespaces: number
   usage: { cpu: Quantity; memory: Quantity; pods: { used: number; allocatable: number } } | null

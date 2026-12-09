@@ -24,6 +24,7 @@ import (
 
 	"github.com/amaze-labs/MazeKC/internal/cluster"
 	"github.com/amaze-labs/MazeKC/internal/config"
+	"github.com/amaze-labs/MazeKC/internal/status"
 )
 
 // The structs below spell the spec's JSON shapes independently of the
@@ -51,17 +52,19 @@ type jsonQuantity struct {
 }
 
 type jsonSummary struct {
-	Name         string `json:"name"`
-	Color        string `json:"color"`
-	Reachable    bool   `json:"reachable"`
-	Synced       bool   `json:"synced"`
-	Error        string `json:"error"`
-	LastSeen     string `json:"lastSeen"`
-	Version      string `json:"version"`
-	Distribution string `json:"distribution"`
+	Name         string        `json:"name"`
+	Color        string        `json:"color"`
+	Reachable    bool          `json:"reachable"`
+	Synced       bool          `json:"synced"`
+	Error        string        `json:"error"`
+	LastSeen     string        `json:"lastSeen"`
+	Version      string        `json:"version"`
+	Distribution string        `json:"distribution"`
+	Status       status.Status `json:"status"`
 	Nodes        struct {
-		Total int `json:"total"`
-		Ready int `json:"ready"`
+		Total  int            `json:"total"`
+		Ready  int            `json:"ready"`
+		Status *status.Status `json:"status"`
 	} `json:"nodes"`
 	Pods struct {
 		Total     int `json:"total"`
@@ -134,6 +137,12 @@ func TestClustersHandler(t *testing.T) {
 	if s.Distribution != "k3s" || s.Version == "" {
 		t.Fatalf("version = %q, distribution = %q", s.Version, s.Distribution)
 	}
+	if s.Status != (status.Status{State: status.Bad, Label: "1 failing"}) {
+		t.Fatalf("status = %+v", s.Status)
+	}
+	if s.Nodes.Status == nil || *s.Nodes.Status != (status.Status{State: status.OK, Label: "1/1 nodes ready"}) {
+		t.Fatalf("nodes status = %+v", s.Nodes.Status)
+	}
 }
 
 func TestClustersHandlerReportsUnreachable(t *testing.T) {
@@ -156,6 +165,10 @@ func TestClustersHandlerReportsUnreachable(t *testing.T) {
 	// Last known counts from the caches.
 	if s.Pods.Total != 3 {
 		t.Fatalf("pods = %+v", s.Pods)
+	}
+	// Never a verdict read from counts that are not live.
+	if s.Status != (status.Status{State: status.Unknown, Label: "Unreachable"}) || s.Nodes.Status != nil {
+		t.Fatalf("status = %+v, nodes status = %+v", s.Status, s.Nodes.Status)
 	}
 }
 

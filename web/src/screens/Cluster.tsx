@@ -8,7 +8,6 @@ import { ago, byteUnit, bytes, cores, count, DASH, percent, shortVersion } from 
 import { useNamespace } from '../lib/namespace'
 import { categoryPath, listPath, refPath } from '../lib/paths'
 import { useKinds, useOverview } from '../lib/queries'
-import { clusterVerdict } from '../lib/sort'
 import { liveLabel, useLive } from '../lib/stream'
 import { Badge } from '../components/Badge'
 import { DOT, TEXT } from '../lib/tone'
@@ -75,8 +74,7 @@ function Body({ o, kinds, liveText }: { o: Overview; kinds?: Kind[]; liveText: s
 }
 
 function Hero({ c, liveText }: { c: ClusterSummary; liveText: string }) {
-  const verdict = clusterVerdict(c)
-  const allReady = c.nodes.ready === c.nodes.total
+  const verdict = c.status
   return (
     <Card bad={verdict.state === 'bad'} className="mt-3">
       <div className="p-3.5">
@@ -88,11 +86,11 @@ function Hero({ c, liveText }: { c: ClusterSummary; liveText: string }) {
         <h1 className="t-hero mt-2.5 break-words">{c.name}</h1>
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <Badge status={verdict} />
-          {c.reachable && c.nodes.total > 0 && (
+          {c.nodes.status && (
             <Badge
-              status={{ state: allReady ? 'ok' : 'bad', label: `${c.nodes.ready}/${c.nodes.total} nodes ready` }}
+              status={c.nodes.status}
               soft
-              icon={allReady ? <Check size={11} strokeWidth={3} aria-hidden="true" /> : undefined}
+              icon={c.nodes.status.state === 'ok' ? <Check size={11} strokeWidth={3} aria-hidden="true" /> : undefined}
             />
           )}
           {c.latencyMs !== undefined && <Chip className="uppercase">API {c.latencyMs} ms</Chip>}
