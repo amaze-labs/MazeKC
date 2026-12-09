@@ -29,7 +29,7 @@ This file holds what applies everywhere. The design and the decisions behind it 
 
 ## Working on this repository
 
-1. **For now: commits straight to `main`, no push.** No branches, no PRs, and never `git push` until the maintainer says so. (When the repo goes public this rule is replaced by IPMaze's: every push to `main` is a release.)
+1. **Commits straight to `main`; push only when the maintainer asks.** No feature branches. Every push to `main` is a release: the pipeline turns the commit types since the last tag into the version. Dependabot PRs are not merged on GitHub: their commits are brought into `main` locally (regenerating `web/package-lock.json` with npm 11 when they conflict, so its `libc` fields stay) and go out with the next push; then close the PRs (Dependabot also closes them once it sees `main` up to date).
 2. **Commit messages**: conventional commits, lower-case imperative subject, scope where it helps (`cluster`, `status`, `api`, `auth`, `config`, `web`, `dev`, `docs`), with this co-author trailer:
        Co-authored-by: Claude <noreply@anthropic.com>
    The TYPE must describe THIS change, not echo the commits around it: the release pipeline will turn it into the version (`feat:` = minor, `type!:` = major, anything else = patch). `feat:` only for something a user can now do or see that they couldn't before; a tweak, a correction, a reworded label is `fix:`; `docs:` / `chore:` / `refactor:` / `test:` / `ci:` / `build:` for what changes no behaviour. Decide the type from the diff before writing the subject.
