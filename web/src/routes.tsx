@@ -5,6 +5,7 @@ import { Attention } from './screens/Attention'
 import { Cluster } from './screens/Cluster'
 import { Clusters } from './screens/Clusters'
 import { Events } from './screens/Events'
+import { ImageDetailRoute, Images } from './screens/Images'
 import { Kinds } from './screens/Kinds'
 import { ResourceDetailRoute } from './screens/ResourceDetail'
 import { ResourceList } from './screens/ResourceList'
@@ -25,6 +26,8 @@ export function ScreenRoutes({ location }: { location?: Location }) {
       <Route path="/c/:cluster/r/:group/:version/:resource" element={<ResourceList />} />
       <Route path={DETAIL_ROUTE} element={<ResourceDetailRoute />} />
       <Route path="/attention" element={<Attention />} />
+      <Route path="/images" element={<Images />} />
+      <Route path="/images/detail" element={<ImageDetailRoute />} />
       <Route path="/search" element={<Search />} />
       <Route path="/events" element={<Events />} />
       <Route path="/settings" element={<Settings />} />

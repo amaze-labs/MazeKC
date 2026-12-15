@@ -174,3 +174,88 @@ func TestLoadRejectsBadColor(t *testing.T) {
 		t.Errorf("valid mixed-case color rejected: %v", err)
 	}
 }
+
+func TestLoadImagesDefaults(t *testing.T) {
+	cfg, err := Load(writeConfig(t, "clusters:\n  - name: a\n    inCluster: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Images.LookupsOn() {
+		t.Error("registry lookups must be on by default")
+	}
+	if cfg.Images.Refresh.String() != "6h0m0s" {
+		t.Errorf("Refresh = %s, want 6h", cfg.Images.Refresh)
+	}
+}
+
+func TestLoadImages(t *testing.T) {
+	cfg, err := Load(writeConfig(t, `
+clusters:
+  - name: a
+    inCluster: true
+images:
+  enabled: false
+  refresh: 12h
+  mirrors:
+    - host: mirror-ghcr.example.com
+      upstream: ghcr.io
+    - host: harbor.example.com:8443
+      upstream: docker.io
+      prefix: dockerhub
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	im := cfg.Images
+	if im.LookupsOn() || im.Refresh.String() != "12h0m0s" || len(im.Mirrors) != 2 {
+		t.Fatalf("images = %+v", im)
+	}
+	if m := im.Mirrors[1]; m.Host != "harbor.example.com:8443" || m.Upstream != "docker.io" || m.Prefix != "dockerhub" {
+		t.Errorf("mirror = %+v", m)
+	}
+}
+
+func TestLoadImagesInvalid(t *testing.T) {
+	_, err := Load(writeConfig(t, `
+clusters:
+  - name: a
+    inCluster: true
+images:
+  refresh: 5m
+  mirrors:
+    - host: https://mirror.example.com
+      upstream: ghcr.io
+    - host: mirror.example.com
+      upstream: GHCR.io/x
+    - host: same.example.com
+      upstream: same.example.com
+    - host: proxy.example.com
+      upstream: docker.io
+      prefix: /dockerhub/
+    - host: proxy.example.com
+      upstream: docker.io
+      prefix: /dockerhub/
+`))
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, want := range []string{
+		"images.refresh 5m0s must be between",
+		`host "https://mirror.example.com"`,
+		`upstream "GHCR.io/x"`,
+		`"same.example.com" is its own upstream`,
+		`prefix "/dockerhub/"`,
+		`lists host "proxy.example.com" with prefix "/dockerhub/" twice`,
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q:\n%v", want, err)
+		}
+	}
+}
+
+func TestLoadImagesUnknownKey(t *testing.T) {
+	_, err := Load(writeConfig(t, "clusters:\n  - name: a\n    inCluster: true\nimages:\n  refrsh: 6h\n"))
+	if err == nil || !strings.Contains(err.Error(), "refrsh") {
+		t.Errorf("an unknown images key must fail, got %v", err)
+	}
+}

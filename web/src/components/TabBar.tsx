@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Activity, LayoutGrid, Search, SlidersHorizontal, TriangleAlert } from 'lucide-react'
+import { Activity, Box, LayoutGrid, Search, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 
 interface Tab {
   to: string
@@ -15,13 +15,14 @@ interface Tab {
 const tabs = (attention: number): Tab[] => [
   { to: '/', label: 'Clusters', icon: <LayoutGrid size={21} aria-hidden="true" />, owns: (p) => p.startsWith('/c/') },
   { to: '/attention', label: 'Attention', icon: <TriangleAlert size={21} aria-hidden="true" />, count: attention },
+  { to: '/images', label: 'Images', icon: <Box size={21} aria-hidden="true" />, owns: (p) => p.startsWith('/images/') },
   { to: '/search', label: 'Search', icon: <Search size={21} aria-hidden="true" /> },
   { to: '/events', label: 'Events', icon: <Activity size={21} aria-hidden="true" /> },
   { to: '/settings', label: 'Settings', icon: <SlidersHorizontal size={21} aria-hidden="true" /> },
 ]
 
 /**
- * The five tabs at the bottom. The current one is said in text colour and a
+ * The six tabs at the bottom. The current one is said in text colour and a
  * violet bar on top — the brand's colour, and the only place a screen spends
  * it. Attention carries a red count of what needs a look.
  */
@@ -50,7 +51,7 @@ export function TabBar({ attention = 0 }: { attention?: number }) {
                   </b>
                 )}
               </span>
-              <span className="t-mono text-[10.5px] leading-[14px]">{t.label}</span>
+              <span className="t-mono text-[10px] leading-[14px] tracking-[-0.02em]">{t.label}</span>
             </Link>
           )
         })}

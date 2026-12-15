@@ -24,6 +24,7 @@ import (
 
 	"github.com/amaze-labs/MazeKC/internal/cluster"
 	"github.com/amaze-labs/MazeKC/internal/config"
+	"github.com/amaze-labs/MazeKC/internal/registry"
 )
 
 const (
@@ -41,6 +42,7 @@ const (
 type API struct {
 	m       *cluster.Manager
 	secrets config.SecretsConfig
+	images  *registry.Service // nil: no registry lookups
 	log     *slog.Logger
 	mux     *http.ServeMux
 	now     func() time.Time
@@ -51,9 +53,12 @@ type API struct {
 	follows   chan struct{} // one slot per open log follow stream
 }
 
-// New returns the API handler over m.
-func New(m *cluster.Manager, secrets config.SecretsConfig, log *slog.Logger) http.Handler {
-	return newAPI(m, secrets, log)
+// New returns the API handler over m; images answers what the registries
+// say about the images running (nil: nothing).
+func New(m *cluster.Manager, secrets config.SecretsConfig, images *registry.Service, log *slog.Logger) http.Handler {
+	a := newAPI(m, secrets, log)
+	a.images = images
+	return a
 }
 
 func newAPI(m *cluster.Manager, secrets config.SecretsConfig, log *slog.Logger) *API {
@@ -75,6 +80,8 @@ func newAPI(m *cluster.Manager, secrets config.SecretsConfig, log *slog.Logger) 
 	mux.Handle("GET /api/podgrid", a.timed(a.handlePodGrid))
 	mux.Handle("GET /api/events", a.timed(a.handleEvents))
 	mux.Handle("GET /api/search", a.timed(a.handleSearch))
+	mux.Handle("GET /api/images", a.timed(a.handleImages))
+	mux.Handle("GET /api/images/detail", a.timed(a.handleImageDetail))
 	mux.HandleFunc("GET /api/stream", a.handleStream)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")

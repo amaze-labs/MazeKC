@@ -10,6 +10,8 @@ import {
   getAttention,
   getClusters,
   getEvents,
+  getImageDetail,
+  getImages,
   getKinds,
   getObject,
   getOverview,
@@ -38,7 +40,13 @@ export const keys = {
   podgrid: () => ['podgrid'] as const,
   events: (cluster = '', type: 'Warning' | 'all' = 'Warning') => ['events', cluster, type] as const,
   search: (q: string) => ['search', q] as const,
+  /** sel "" = every cluster, else the clusters picked joined by commas (maybe none: "-"). */
+  images: (sel: string) => ['images', sel] as const,
+  image: (repo: string, sel: string) => ['image', repo, sel] as const,
 }
+
+/** The key form of a cluster selection: null (all) is "", an empty pick is "-". */
+const selKey = (clusters: string[] | null) => (clusters === null ? '' : clusters.length === 0 ? '-' : clusters.join(','))
 
 export function makeQueryClient() {
   return new QueryClient({
@@ -102,6 +110,23 @@ export const useAttention = () => useQuery({ queryKey: keys.attention(), queryFn
 
 export const useEvents = (cluster = '', type: 'Warning' | 'all' = 'Warning') =>
   useQuery({ queryKey: keys.events(cluster, type), queryFn: ({ signal }) => getEvents({ cluster, type }, signal) })
+
+/** The images of the clusters picked (null = all); `enabled` waits for the cluster list a pick needs. */
+export const useImages = (clusters: string[] | null, enabled = true) =>
+  useQuery({
+    queryKey: keys.images(selKey(clusters)),
+    queryFn: ({ signal }) => getImages(clusters, signal),
+    enabled,
+    // Switching the filter keeps the previous rows on screen until the new ones arrive.
+    placeholderData: (prev) => prev,
+  })
+
+export const useImageDetail = (repo: string, clusters: string[] | null, enabled = true) =>
+  useQuery({
+    queryKey: keys.image(repo, selKey(clusters)),
+    queryFn: ({ signal }) => getImageDetail(repo, clusters, signal),
+    enabled: enabled && repo !== '',
+  })
 
 export const useSearch = (q: string) =>
   useQuery({ queryKey: keys.search(q), queryFn: ({ signal }) => search(q, signal), enabled: q.trim().length > 0 })

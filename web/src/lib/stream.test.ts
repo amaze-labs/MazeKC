@@ -9,6 +9,14 @@ const deploys = { cluster: 'homelab', group: 'apps', version: 'v1', resource: 'd
 const nodes = { cluster: 'homelab', group: '', version: 'v1', resource: 'nodes', namespace: '' }
 
 describe('affectedBy', () => {
+  it('refreshes the images on a change to a workload or a pod in any cluster, not to nodes or events', () => {
+    expect(affectedBy(keys.images(''), pods)).toBe(true)
+    expect(affectedBy(keys.images('edge-pi'), deploys)).toBe(true)
+    expect(affectedBy(keys.image('docker.io/library/postgres', ''), deploys)).toBe(true)
+    expect(affectedBy(keys.images(''), nodes)).toBe(false)
+    expect(affectedBy(keys.images(''), { ...pods, resource: 'events' })).toBe(false)
+    expect(affectedBy(keys.images(''), { ...pods, resource: 'configmaps' })).toBe(false)
+  })
   it('invalidates the cluster overview and kinds on any change in that cluster only', () => {
     expect(affectedBy(keys.overview('homelab'), pods)).toBe(true)
     expect(affectedBy(keys.kinds('homelab'), pods)).toBe(true)

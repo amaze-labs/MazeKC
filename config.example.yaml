@@ -13,3 +13,10 @@ clusters:
 
 secrets:
   revealValues: false          # true lets the reveal endpoint show one Secret value at a time
+
+images:
+  enabled: true                # false: the Images screen without registry lookups
+  refresh: 6h                  # how often a repository's tags are read again (1h to 168h)
+  mirrors:                     # pull-through caches: lookups go to the upstream registry
+    - host: mirror-ghcr.registry.example.com
+      upstream: ghcr.io

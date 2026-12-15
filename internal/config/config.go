@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -30,20 +31,52 @@ type SecretsConfig struct {
 	RevealValues bool `yaml:"revealValues"`
 }
 
+// MirrorConfig says that images pulled from Host are copies of Upstream's
+// (a pull-through cache): registry lookups go to Upstream, which lists every
+// tag. Prefix is the path a proxy puts before the upstream path, if any.
+type MirrorConfig struct {
+	Host     string `yaml:"host"`
+	Upstream string `yaml:"upstream"`
+	Prefix   string `yaml:"prefix"`
+}
+
+// ImagesConfig controls the Images screen's registry lookups.
+type ImagesConfig struct {
+	// Enabled turns the registry lookups on (the default). Off, the screen
+	// still lists the images running, without dates or newer releases.
+	Enabled *bool `yaml:"enabled"`
+	// Refresh is how often a repository's tags are read again.
+	Refresh time.Duration  `yaml:"refresh"`
+	Mirrors []MirrorConfig `yaml:"mirrors"`
+}
+
+// LookupsOn reports whether registries are read.
+func (c ImagesConfig) LookupsOn() bool { return c.Enabled == nil || *c.Enabled }
+
 // Config is the whole configuration file.
 type Config struct {
 	Listen   string          `yaml:"listen"`
 	Clusters []ClusterConfig `yaml:"clusters"`
 	Secrets  SecretsConfig   `yaml:"secrets"`
+	Images   ImagesConfig    `yaml:"images"`
 }
 
-const defaultColor = "#8b93a7"
+const (
+	defaultColor   = "#8b93a7"
+	defaultRefresh = 6 * time.Hour
+	minRefresh     = time.Hour
+	maxRefresh     = 7 * 24 * time.Hour
+)
 
 var (
 	envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 	nameOK = regexp.MustCompile(`^[a-z0-9-]+$`)
 	// colorOK is strict because the value is rendered into CSS.
 	colorOK = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	// hostOK: a registry host, lower case, with an optional port; no scheme.
+	hostOK = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$`)
+	// prefixOK: path elements, no leading or trailing slash.
+	prefixOK = regexp.MustCompile(`^[a-z0-9._-]+(/[a-z0-9._-]+)*$`)
 )
 
 // Load reads, expands and validates the configuration at path. Every
@@ -108,7 +141,43 @@ func (c *Config) validate() error {
 			errs = append(errs, fmt.Errorf("config: cluster %q color %q must look like #rrggbb", cl.Name, cl.Color))
 		}
 	}
+	errs = append(errs, c.Images.validate()...)
 	return errors.Join(errs...)
+}
+
+func (c *ImagesConfig) validate() []error {
+	var errs []error
+	switch {
+	case c.Refresh == 0:
+		c.Refresh = defaultRefresh
+	case c.Refresh < minRefresh || c.Refresh > maxRefresh:
+		errs = append(errs, fmt.Errorf("config: images.refresh %s must be between %s and %s", c.Refresh, minRefresh, maxRefresh))
+	}
+	seen := map[string]bool{}
+	for _, m := range c.Mirrors {
+		if !hostOK.MatchString(m.Host) {
+			errs = append(errs, fmt.Errorf("config: images.mirrors host %q must be a registry host such as mirror.example.com (no scheme, no path)", m.Host))
+		}
+		if !hostOK.MatchString(m.Upstream) {
+			errs = append(errs, fmt.Errorf("config: images.mirrors upstream %q must be a registry host such as ghcr.io or docker.io", m.Upstream))
+		}
+		if m.Prefix != "" && !prefixOK.MatchString(m.Prefix) {
+			errs = append(errs, fmt.Errorf("config: images.mirrors prefix %q must be a path such as dockerhub (no leading or trailing slash)", m.Prefix))
+		}
+		if m.Host == m.Upstream {
+			errs = append(errs, fmt.Errorf("config: images.mirrors host %q is its own upstream", m.Host))
+		}
+		key := m.Host + " " + m.Prefix
+		if seen[key] {
+			what := fmt.Sprintf("host %q", m.Host)
+			if m.Prefix != "" {
+				what += fmt.Sprintf(" with prefix %q", m.Prefix)
+			}
+			errs = append(errs, fmt.Errorf("config: images.mirrors lists %s twice", what))
+		}
+		seen[key] = true
+	}
+	return errs
 }
 
 // expandEnv replaces ${VAR} with the environment value. An unset or empty

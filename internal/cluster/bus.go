@@ -15,12 +15,14 @@ const subscriberBuffer = 256
 
 // Change says that something in a cluster changed. It carries no data: the
 // receiver refetches. Summary changes concern the cluster's summary (health,
-// metrics, triage objects); the others name the kind and namespace touched.
+// metrics, triage objects); Images changes the registry information of the
+// images running (no cluster); the others name the kind and namespace touched.
 type Change struct {
 	Cluster   string
 	GVR       schema.GroupVersionResource
 	Namespace string
 	Summary   bool
+	Images    bool
 }
 
 // Bus fans changes out to subscribers. Publishing never blocks: a subscriber

@@ -77,6 +77,8 @@ const screens = [
   { name: '07b-search', path: '/search?q=photo', ready: 'text=results', full: false },
   { name: '07c-search-none', path: '/search?q=zzzz', ready: 'text=Nothing named like', full: false },
   { name: '08-events', path: '/events', ready: 'text=warnings', full: false },
+  { name: '11-images', path: '/images', ready: 'text=mirrored-coredns-coredns', full: true },
+  { name: '11b-image', path: '/images/detail?repo=docker.io%2Francher%2Fmirrored-coredns-coredns', ready: 'text=Where it runs', full: true },
   { name: '08b-events-all-homelab', path: '/events?type=all&cluster=homelab', ready: 'text=events', full: false },
   { name: '09-settings', path: '/settings', ready: 'text=Sign out', full: true },
   {

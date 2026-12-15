@@ -1063,8 +1063,10 @@ func TestStreamSendsInvalidations(t *testing.T) {
 		bus.Publish(cluster.Change{Cluster: "homelab", Summary: true})
 	}
 	bus.Publish(cluster.Change{Cluster: "homelab", GVR: deploys, Namespace: "photo-ml"})
+	bus.Publish(cluster.Change{Images: true})
+	bus.Publish(cluster.Change{Images: true})
 
-	var clusters int
+	var clusters, images int
 	changed := map[string]int{}
 	for {
 		ev, ok := next(t, events, 600*time.Millisecond)
@@ -1074,6 +1076,8 @@ func TestStreamSendsInvalidations(t *testing.T) {
 		switch ev.Event {
 		case "clusters":
 			clusters++
+		case "images":
+			images++
 		case "changed":
 			var p struct{ Cluster, Group, Version, Resource, Namespace string }
 			if err := json.Unmarshal([]byte(ev.Data), &p); err != nil {
@@ -1085,8 +1089,8 @@ func TestStreamSendsInvalidations(t *testing.T) {
 			changed[p.Group+"/"+p.Resource]++
 		}
 	}
-	if clusters != 1 || changed["/pods"] != 1 || changed["apps/deployments"] != 1 || len(changed) != 2 {
-		t.Fatalf("clusters = %d, changed = %v (want one of each)", clusters, changed)
+	if clusters != 1 || images != 1 || changed["/pods"] != 1 || changed["apps/deployments"] != 1 || len(changed) != 2 {
+		t.Fatalf("clusters = %d, images = %d, changed = %v (want one of each)", clusters, images, changed)
 	}
 
 	// A later change opens a new window.

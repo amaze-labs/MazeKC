@@ -3,9 +3,10 @@
  * The live stream: /api/stream says what changed, never how; this turns each
  * event into TanStack Query invalidations, and only active queries refetch.
  *
- * - `clusters` → the clusters list, attention, the pod grid, every
- *   overview, events, kinds, list and detail (a cluster that went away or
- *   came back changes them all).
+ * - `clusters` → the clusters list, attention, the pod grid, the images,
+ *   every overview, events, kinds, list and detail (a cluster that went
+ *   away or came back changes them all).
+ * - `images` → the images screen and its details (a registry was read).
  * - `changed {cluster, group, version, resource, namespace}` → that
  *   cluster's overview and kinds, the lists of that kind, the details in
  *   that namespace (their related objects live there); the events lists for
@@ -46,6 +47,10 @@ export function affectedBy(key: QueryKey, ch: Changed, eventsShown = false): boo
     case 'search':
       // ['search', q]: names and statuses of the cached triage set, namespaces included.
       return TRIAGE.has(`${ch.group}/${ch.resource}`) || (ch.group === '' && ch.resource === 'namespaces')
+    case 'images':
+    case 'image':
+      // The images running come from the cached workloads and pods.
+      return TRIAGE.has(`${ch.group}/${ch.resource}`) && ch.resource !== 'nodes'
     case 'podgrid':
       // Counts of pods per node: only pods and nodes move it.
       return ch.group === '' && (ch.resource === 'pods' || ch.resource === 'nodes')
@@ -154,7 +159,7 @@ export function liveLabel(live: LiveState, loaded: Loaded, now: Date = new Date(
 }
 
 /** What every `clusters` event makes stale (only the active queries refetch). */
-const CLUSTER_WIDE: QueryKey[] = [['clusters'], ['attention'], ['podgrid'], ['overview'], ['events'], ['list'], ['detail'], ['kinds'], ['search']]
+const CLUSTER_WIDE: QueryKey[] = [['clusters'], ['attention'], ['podgrid'], ['images'], ['image'], ['overview'], ['events'], ['list'], ['detail'], ['kinds'], ['search']]
 
 /**
  * Starts following /api/stream for as long as the session lasts. Returns the
@@ -195,6 +200,10 @@ export function startStream(qc: QueryClient): () => void {
     }
     src.addEventListener('clusters', () => {
       for (const queryKey of CLUSTER_WIDE) void qc.invalidateQueries({ queryKey })
+    })
+    src.addEventListener('images', () => {
+      void qc.invalidateQueries({ queryKey: ['images'] })
+      void qc.invalidateQueries({ queryKey: ['image'] })
     })
     src.addEventListener('changed', (e) => {
       let ch: Changed

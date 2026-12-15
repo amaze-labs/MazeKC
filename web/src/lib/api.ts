@@ -233,6 +233,82 @@ export interface SearchResult {
   status: Status
 }
 
+/** A tag and when it came out; released is absent when the registry did not say. */
+export interface Release {
+  tag: string
+  released?: string
+}
+
+/** One repository on the Images screen, over the clusters picked. */
+export interface ImageRow {
+  repo: string
+  name: string
+  /** The mirror the images are pulled through, if any. */
+  via?: string
+  /** The age of the oldest release in use, graded by the server. */
+  status: Status
+  /** The oldest release in use; a digest-only image says "@<12 hex>". */
+  inUse: Release
+  otherTags?: number
+  newest?: Release
+  /** The newest release with the same major version, when newest is in another one. */
+  inLine?: Release
+  upToDate: boolean
+  lastRelease?: string
+  unmaintained: boolean
+  clusters: string[]
+  workloads: number
+  kinds: Record<string, number>
+  /** Why the registry could not be read; dates of an earlier read may still be shown. */
+  error?: string
+  readAt?: string
+}
+
+export interface ImageCluster {
+  name: string
+  images: number
+  reachable: boolean
+  selected: boolean
+  lastSeen?: string
+}
+
+export interface Images {
+  /** false: the server does not read registries (images.enabled: false). */
+  lookups: boolean
+  clusters: ImageCluster[]
+  summary: { total: number; bad: number; warn: number; ok: number; unknown: number; newer: number; unmaintained: number }
+  images: ImageRow[]
+  readAt?: string
+}
+
+export interface ImageUse {
+  cluster: string
+  ref: ResourceRef
+  container: string
+  tag: string
+  digest?: string
+  released?: string
+  status: Status
+}
+
+export interface ImageRelease {
+  tag: string
+  released?: string
+  /** The clusters running it. */
+  inUse?: string[]
+  newest?: boolean
+  inLine?: boolean
+}
+
+export interface ImageDetail {
+  image: ImageRow
+  uses: ImageUse[]
+  releases: ImageRelease[]
+  moreReleases?: number
+  lookups: boolean
+  nextCheck?: string
+}
+
 /** The `changed` event of /api/stream; group "" is core, namespace "" is cluster scope. */
 export interface Changed {
   cluster: string
@@ -413,6 +489,19 @@ export const getEvents = (opts: { cluster?: string; type?: 'Warning' | 'all' } =
   if (opts.type) p.set('type', opts.type)
   const s = p.toString()
   return get<{ events: Event[] }>(`/api/events${s ? `?${s}` : ''}`, signal).then((b) => b.events)
+}
+
+/** `clusters` null = every cluster; a list (maybe empty) = those only. */
+const clustersQuery = (clusters: string[] | null) => (clusters === null ? '' : `clusters=${enc(clusters.join(','))}`)
+
+export const getImages = (clusters: string[] | null, signal?: AbortSignal) => {
+  const q = clustersQuery(clusters)
+  return get<Images>(`/api/images${q ? `?${q}` : ''}`, signal)
+}
+
+export const getImageDetail = (repo: string, clusters: string[] | null, signal?: AbortSignal) => {
+  const q = clustersQuery(clusters)
+  return get<ImageDetail>(`/api/images/detail?repo=${enc(repo)}${q ? `&${q}` : ''}`, signal)
 }
 
 export const search = (q: string, signal?: AbortSignal) =>

@@ -22,7 +22,8 @@ type Changed struct {
 }
 
 // handleStream: GET /api/stream. Invalidations, never data: "clusters" when
-// any summary may have changed and "changed" per kind and namespace, both
+// any summary may have changed, "images" when the registry information
+// changed, and "changed" per kind and namespace, all
 // coalesced over a debounce window opened by the first change. A comment
 // line every heartbeat keeps proxies from closing the connection; at a
 // heartbeat after the session has ended, the stream is closed instead.
@@ -44,6 +45,7 @@ func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
 		window   <-chan time.Time
 		timer    *time.Timer
 		clusters bool
+		images   bool
 		pending  = map[Changed]struct{}{}
 	)
 	defer func() {
@@ -65,17 +67,17 @@ func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
 				// PWA reconnect, and a reconnect refetches everything.
 				return
 			}
-			addChange(ch, &clusters, pending)
+			addChange(ch, &clusters, &images, pending)
 			if window == nil {
 				timer = time.NewTimer(a.debounce)
 				window = timer.C
 			}
 		case <-window:
 			window, timer = nil, nil
-			if flushChanges(s, clusters, pending) != nil || s.flush() != nil {
+			if flushChanges(s, clusters, images, pending) != nil || s.flush() != nil {
 				return
 			}
-			clusters = false
+			clusters, images = false, false
 			clear(pending)
 		case <-hb.C:
 			if a.sessionEnded(r) || s.send(": ping\n\n") != nil || s.flush() != nil {
@@ -85,7 +87,11 @@ func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func addChange(ch cluster.Change, clusters *bool, pending map[Changed]struct{}) {
+func addChange(ch cluster.Change, clusters, images *bool, pending map[Changed]struct{}) {
+	if ch.Images {
+		*images = true
+		return
+	}
 	if ch.Summary {
 		*clusters = true
 		return
@@ -94,9 +100,14 @@ func addChange(ch cluster.Change, clusters *bool, pending map[Changed]struct{}) 
 		Resource: ch.GVR.Resource, Namespace: ch.Namespace}] = struct{}{}
 }
 
-func flushChanges(s sseWriter, clusters bool, pending map[Changed]struct{}) error {
+func flushChanges(s sseWriter, clusters, images bool, pending map[Changed]struct{}) error {
 	if clusters {
 		if err := s.send("event: clusters\ndata: {}\n\n"); err != nil {
+			return err
+		}
+	}
+	if images {
+		if err := s.send("event: images\ndata: {}\n\n"); err != nil {
 			return err
 		}
 	}

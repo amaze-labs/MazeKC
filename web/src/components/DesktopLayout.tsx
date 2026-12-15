@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, matchPath, useLocation, type Location } from 'react-router-dom'
-import { Activity, MousePointerClick, Search, SlidersHorizontal, TriangleAlert } from 'lucide-react'
+import { Activity, Box, MousePointerClick, Search, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 import type { CategoryId, ClusterSummary, Kind } from '../lib/api'
 import { groupOf } from '../lib/api'
 import { CATEGORY_ORDER, CATEGORY_TITLE } from '../lib/categories'
@@ -54,6 +54,8 @@ export function DesktopLayout({ attention }: { attention: number }) {
   if (!detail && mid !== location) setMid(location)
   const middle = detail ? (mid ?? fallbackLocation(listPath(detail.params.cluster!, detail.params.group!, detail.params.version!, detail.params.resource!))) : location
   const listLike = LIST_ROUTES.some((p) => matchPath(p, middle.pathname))
+  // The Images screen lays out its own table and detail across the whole middle.
+  const wide = middle.pathname === '/images' || middle.pathname === '/images/detail'
   const clusterMatch = matchPath('/c/:cluster/*', location.pathname) ?? matchPath('/c/:cluster', location.pathname)
   const [lastCluster, setLastCluster] = useState(clusterMatch?.params.cluster ?? '')
   const current = clusterMatch?.params.cluster ?? lastCluster
@@ -74,7 +76,7 @@ export function DesktopLayout({ attention }: { attention: number }) {
       <div className={`grid min-h-0 flex-1 gap-3 p-3 ${detail || listLike ? 'grid-cols-[244px_minmax(0,1fr)_400px]' : 'grid-cols-[244px_minmax(0,1fr)]'}`}>
         <Rail current={current} location={location} attention={attention} />
         <main ref={midPane} className="min-h-0 overflow-y-auto rounded-card" data-pane="middle">
-          <div className={detail || listLike ? '' : 'mx-auto max-w-[760px]'}>
+          <div className={detail || listLike || wide ? '' : 'mx-auto max-w-[760px]'}>
             <ScreenRoutes location={middle} />
           </div>
         </main>
@@ -125,6 +127,7 @@ function Rail({ current, location, attention }: { current: string; location: Loc
       {cluster ? <ClusterNav cluster={cluster} location={location} /> : <div className="flex-1" />}
       <div className="card shrink-0 p-2">
         <RailLink to="/attention" on={location.pathname === '/attention'} icon={<TriangleAlert size={16} />} label="Attention" n={attention} />
+        <RailLink to="/images" on={location.pathname.startsWith('/images')} icon={<Box size={16} />} label="Images" />
         <RailLink to="/search" on={location.pathname === '/search'} icon={<Search size={16} />} label="Search" />
         <RailLink to="/events" on={location.pathname === '/events'} icon={<Activity size={16} />} label="Events" />
         <RailLink to="/settings" on={location.pathname === '/settings'} icon={<SlidersHorizontal size={16} />} label="Settings" />

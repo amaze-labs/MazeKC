@@ -18,6 +18,11 @@ by construction.
 - **Every resource, custom ones included** — drill from a cluster to a
   category, a kind and an object, for every kind the API server offers, CRDs
   and aggregated APIs too.
+- **Every image, and how old it is** — the Images screen lists every image
+  running, by cluster or across them, with when the release in use came out
+  (green within a month, amber within two, red after), the newer releases on
+  the registry, and the projects that look unmaintained. Public registries are
+  read anonymously; mirrors map to their upstream.
 - **An object, whole** — its state in words, facts, containers, conditions,
   owners and related objects, events, the YAML and, for a pod, the logs of
   the current and the previous run.
@@ -33,7 +38,8 @@ by construction.
   you turn `secrets.revealValues` on.
 - **Light footprint** — one Go binary in one distroless container (about 51 MB on disk, 12 MB
   compressed) serving the API, the stream and the embedded PWA. Kubeconfigs and
-  tokens never reach the browser.
+  tokens never reach the browser; the only other thing the server talks to is
+  the public registries of the images running, and that can be turned off.
 
 | | |
 | --- | --- |

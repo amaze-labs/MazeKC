@@ -28,6 +28,7 @@ import (
 	"github.com/amaze-labs/MazeKC/internal/auth"
 	"github.com/amaze-labs/MazeKC/internal/cluster"
 	"github.com/amaze-labs/MazeKC/internal/config"
+	"github.com/amaze-labs/MazeKC/internal/registry"
 	"github.com/amaze-labs/MazeKC/internal/server"
 	"github.com/amaze-labs/MazeKC/internal/web"
 )
@@ -145,9 +146,13 @@ func runServe(args []string) error {
 	}
 	manager.Start(ctx)
 
+	images := registry.New(registryConfig(cfg.Images), "MazeKC/"+version, log)
+	go images.Run(ctx, func() []registry.Want { return api.ImageWants(manager, images) },
+		func() { manager.Bus().Publish(cluster.Change{Images: true}) })
+
 	handler := server.New(server.Options{
 		Auth:    auth.NewHandler(passwordHash, sessions),
-		API:     api.New(manager, cfg.Secrets, log),
+		API:     api.New(manager, cfg.Secrets, images, log),
 		Static:  static,
 		Version: version,
 		HSTS:    secure,
@@ -175,6 +180,15 @@ func runServe(args []string) error {
 	log.Info("mazekc starting", "version", version, "listen", cfg.Listen, "clusters", names)
 
 	return serve(srv, ctx, srv.ListenAndServe)
+}
+
+// registryConfig turns the images section into the registry service's settings.
+func registryConfig(c config.ImagesConfig) registry.Config {
+	out := registry.Config{Enabled: c.LookupsOn(), Refresh: c.Refresh}
+	for _, m := range c.Mirrors {
+		out.Mirrors = append(out.Mirrors, registry.Mirror{Host: m.Host, Upstream: m.Upstream, Prefix: m.Prefix})
+	}
+	return out
 }
 
 // serve runs listenAndServe (srv.ListenAndServe in production) until ctx is
