@@ -154,6 +154,14 @@ Pin a release (`ghcr.io/amaze-labs/mazekc:X.Y.Z`) instead of `latest` to
 choose when to upgrade. Versions follow the commits: a feature bumps the minor
 number, a fix the patch, a breaking change the major one.
 
+Every image released after 0.9.0 carries a signed build provenance attestation,
+which proves it was built by this repository's release workflow from the
+commit it names. To check one with the GitHub CLI:
+
+```bash
+gh attestation verify oci://ghcr.io/amaze-labs/mazekc:X.Y.Z --owner amaze-labs
+```
+
 **The PWA updates itself.** A phone that has MazeKC open picks up the new
 build the next time it opens or returns to the foreground. Sessions live in
 the signed cookie, so they survive an upgrade as long as the session key and
