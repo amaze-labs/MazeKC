@@ -1,16 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { login as apiLogin, logout as apiLogout, session, setUnauthenticatedHandler } from './api'
-
-type AuthState = {
-  /** undefined while the first check is in flight. */
-  authenticated: boolean | undefined
-  login: (password: string) => Promise<void>
-  logout: () => Promise<void>
-}
-
-const Ctx = createContext<AuthState | null>(null)
+import { login as apiLogin, logout as apiLogout, session, setUnauthenticatedHandler } from '../lib/api'
+import { AuthContext } from '../lib/auth'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient()
@@ -45,11 +37,5 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signedOut()
   }, [signedOut])
 
-  return <Ctx.Provider value={{ authenticated, login, logout }}>{children}</Ctx.Provider>
-}
-
-export function useAuth() {
-  const ctx = useContext(Ctx)
-  if (!ctx) throw new Error('useAuth outside AuthProvider')
-  return ctx
+  return <AuthContext.Provider value={{ authenticated, login, logout }}>{children}</AuthContext.Provider>
 }
