@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Everything MazeKC needs and nothing it can change: it lists and watches
 # every kind (custom resources included) and reads the logs of pods. There is
 # no wildcard `get`: MazeKC reads one object with a list restricted to its

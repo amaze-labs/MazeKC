@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 name: Verify
 
 # Nothing here publishes anything — it proves the code still formats, vets,

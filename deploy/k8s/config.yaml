@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # The MazeKC configuration, mounted at /etc/mazekc/config.yaml.
 # Add more clusters with a kubeconfig entry: docs/kubernetes-access.md.
 apiVersion: v1

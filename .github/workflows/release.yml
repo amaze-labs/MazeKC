@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # On every push to main — the same shape as IPMaze's Release:
 #   0. run verify.yml (gofmt, vet, race tests, web gate, image smoke test): a
 #      red suite stops here and nothing is published;

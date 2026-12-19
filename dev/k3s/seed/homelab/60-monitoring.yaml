@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 apiVersion: apps/v1
 kind: DaemonSet
 metadata: {name: node-probe, namespace: monitoring}

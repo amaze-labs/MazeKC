@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Weekly dependency updates, the same shape as the other Amaze Labs repos:
 # minor and patch updates land as one grouped PR per ecosystem, majors one PR
 # each. Security updates are on in the repository settings and come any day.

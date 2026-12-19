@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Builds the image from this repository. Defaults live in the code and the
 # Dockerfile: this file only passes variables through, failing fast on the
 # required ones.

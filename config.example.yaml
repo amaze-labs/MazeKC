@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # MazeKC configuration. Mount at /etc/mazekc/config.yaml (read-only).
 # Dollar-brace references to environment variables are expanded on the raw text
 # (comments included), and an unset variable is a startup error.
