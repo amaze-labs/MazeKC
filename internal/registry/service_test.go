@@ -333,7 +333,7 @@ func TestDialable(t *testing.T) {
 		plain, trusted bool
 	}{
 		{"140.82.112.33", true, true},
-		{"192.168.10.37", false, true},
+		{"192.168.1.20", false, true},
 		{"10.42.0.7", false, true},
 		{"fd00::1", false, true},
 		{"100.64.1.1", false, true},
@@ -358,7 +358,7 @@ func TestDialable(t *testing.T) {
 func TestPublic(t *testing.T) {
 	for addr, want := range map[string]bool{
 		"140.82.112.33": true, "2606:4700::6810:84e5": true,
-		"127.0.0.1": false, "10.42.0.7": false, "192.168.10.37": false, "172.16.0.1": false,
+		"127.0.0.1": false, "10.42.0.7": false, "192.168.1.20": false, "172.16.0.1": false,
 		"169.254.169.254": false, "100.64.1.1": false, "0.0.0.0": false, "::1": false,
 		"fd00::1": false, "fe80::1": false, "::ffff:10.0.0.1": false, "203.0.113.9": false,
 		// IPv4 inside IPv6: judged by the IPv4 address.
