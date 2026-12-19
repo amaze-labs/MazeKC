@@ -154,9 +154,11 @@ Pin a release (`ghcr.io/amaze-labs/mazekc:X.Y.Z`) instead of `latest` to
 choose when to upgrade. Versions follow the commits: a feature bumps the minor
 number, a fix the patch, a breaking change the major one.
 
-Every image released after 0.9.0 carries a signed build provenance attestation,
+Every image built after 0.9.5 carries a signed build provenance attestation,
 which proves it was built by this repository's release workflow from the
-commit it names. To check one with the GitHub CLI:
+commit it names. A release that changes nothing in the image (documentation,
+CI) reuses the previous one and is not attested again: check the release
+that built it. To check one with the GitHub CLI:
 
 ```bash
 gh attestation verify oci://ghcr.io/amaze-labs/mazekc:X.Y.Z --owner amaze-labs

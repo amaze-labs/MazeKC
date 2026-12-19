@@ -125,9 +125,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      packages: write       # push to ghcr.io
-      id-token: write       # sign the provenance attestation (Sigstore)
-      attestations: write   # store it with the repository
+      packages: write   # push to ghcr.io
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
@@ -174,20 +172,10 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=AGPL-3.0-or-later
           # Buildx attestations would show up as extra `unknown/unknown`
-          # entries in the manifest list; the provenance is attested by the
-          # next step instead, outside the image.
+          # entries in the manifest list; the provenance is attested by
+          # `publish` instead, outside the image.
           provenance: false
           sbom: false
-
-      # Signed SLSA build provenance for the manifest list, kept by GitHub
-      # (not pushed next to the image). A retagged release points at the same
-      # digest, so the attestation of the build that made it still applies.
-      # Verify with: gh attestation verify oci://ghcr.io/amaze-labs/mazekc:<version> --owner amaze-labs
-      - name: Attest build provenance
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.build.outputs.digest }}
 
   publish:
     name: Publish ${{ needs.version.outputs.version }}
@@ -201,7 +189,9 @@ jobs:
        (needs.build.result == 'skipped' && needs.version.outputs.rebuild == 'false'))
     runs-on: ubuntu-24.04
     permissions:
-      packages: write   # tag the image on ghcr.io
+      packages: write       # tag the image on ghcr.io
+      id-token: write       # sign the provenance attestation (Sigstore)
+      attestations: write   # store it with the repository
     env:
       VERSION: ${{ needs.version.outputs.version }}
       PREV: ${{ needs.version.outputs.previous }}
@@ -230,6 +220,7 @@ jobs:
       # `imagetools create` fails on an otherwise perfect build. Retry instead
       # of making the operator re-run the whole workflow.
       - name: Tag ${{ needs.version.outputs.version }} and latest
+        id: tag
         run: |
           set -eu
           if [ -n "$DIGEST" ]; then
@@ -243,6 +234,24 @@ jobs:
                  --tag "${IMAGE}:${VERSION}" --tag "${IMAGE}:latest" "$source"; then
               echo "Published ${IMAGE}:${VERSION} on attempt ${attempt}."
               docker buildx imagetools inspect "${IMAGE}:${VERSION}"
+              # The digest the tags now point at, for the attestation: only
+              # for a list this run built, and only once the list behind that
+              # digest (read by digest, so it cannot move) holds exactly the
+              # platform manifests of the build. Anything else skips the
+              # attestation with a warning; the release is out either way.
+              if [ -n "$DIGEST" ]; then
+                digest=$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{json .Manifest}}' | jq -r '.digest // empty' || true)
+                built=$(docker buildx imagetools inspect --raw "${IMAGE}@${DIGEST}" | jq -c '[.manifests[].digest] | sort' || true)
+                tagged=""
+                case "$digest" in
+                  sha256:*) tagged=$(docker buildx imagetools inspect --raw "${IMAGE}@${digest}" | jq -c '[.manifests[].digest] | sort' || true) ;;
+                esac
+                if [ "${#digest}" -eq 71 ] && [ -n "$built" ] && [ "$built" != "[]" ] && [ "$tagged" = "$built" ]; then
+                  echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+                else
+                  echo "::warning::${IMAGE}:${VERSION} (${digest:-no digest}) does not match the build ${DIGEST}: no provenance attestation"
+                fi
+              fi
               exit 0
             fi
             if [ "$attempt" -lt 5 ]; then
@@ -253,6 +262,20 @@ jobs:
           done
           echo "::error::could not publish ${IMAGE}:${VERSION} after 5 attempts"
           exit 1
+
+      # Signed SLSA build provenance, kept by GitHub (not pushed next to the
+      # image). It names the manifest list the tags point at: `imagetools
+      # create` writes a new one (the annotation changes its digest), so the
+      # digest of the build itself would not match the tag. Only an image this
+      # run built is attested: a retag would sign whatever the previous tag
+      # points at by then.
+      # Verify with: gh attestation verify oci://ghcr.io/amaze-labs/mazekc:<version> --owner amaze-labs
+      - name: Attest build provenance
+        if: steps.tag.outputs.digest != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.tag.outputs.digest }}
 
   tag:
     name: Tag ${{ needs.version.outputs.version }}
