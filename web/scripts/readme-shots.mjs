@@ -7,7 +7,7 @@
 //   MAZEKC_URL=http://127.0.0.1:8080 npm run readme-shots
 //
 // Phone: 390×844 at DPR 2, light and dark: Clusters (list and pod grid),
-// Cluster, Pods, a Pod and its Logs. Desktop: 1440×900, light: the three-pane pod view. overview.png is
+// Cluster, Pods, a Pod, its Logs and Images. Desktop: 1440×900, light: the three-pane pod view. overview.png is
 // three of the phone shots side by side.
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -35,6 +35,9 @@ const screens = [
   { name: 'pods', path: '/c/homelab/k/workloads', ready: 'text=search-indexer-0' },
   { name: 'pod', path: (o) => `/c/homelab/r/core/v1/pods/media/${o.photoMl}`, ready: 'text=Containers' },
   { name: 'logs', path: (o) => `/c/homelab/r/core/v1/pods/media/${o.photoMl}?tab=logs`, ready: 'text=last 500 lines' },
+  // The release dates come from the registries, read by the server in the
+  // background after the first request: the session asks once up front.
+  { name: 'images', path: '/images', ready: 'text=mirrored-coredns-coredns', settle: 4000 },
 ]
 
 const errors = []
@@ -52,6 +55,7 @@ async function session(opts, scheme) {
   await page.waitForURL((u) => !u.pathname.startsWith('/login'))
   const pods = await (await page.request.get(`${base}/api/clusters/homelab/r/core/v1/pods`)).json()
   const objects = { photoMl: pods.items.find((p) => p.name.startsWith('photo-ml-'))?.name ?? 'photo-ml' }
+  await page.request.get(`${base}/api/images`)
   return { ctx, page, objects }
 }
 async function go(page, s, objects) {
@@ -62,7 +66,7 @@ async function go(page, s, objects) {
   }, s.storage ?? {})
   await page.goto(`${base}${typeof s.path === 'function' ? s.path(objects) : s.path}`)
   await page.locator(s.ready).first().waitFor({ timeout: 20_000 })
-  await page.waitForTimeout(1500) // the stream opens and says "live"
+  await page.waitForTimeout(s.settle ?? 1500) // the stream opens and says "live"
 }
 
 try {

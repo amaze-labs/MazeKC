@@ -49,6 +49,8 @@ by construction.
 | **Pods**, with their state in words | **A pod**: containers, conditions, events, YAML |
 | ![Every pod as a square, grouped by node](docs/images/grid-light.png) | ![A pod's logs](docs/images/logs-light.png) |
 | **The pod grid**, by node, namespace or cluster | **Logs**, current or previous run |
+| ![Every image in use, oldest release first](docs/images/images-light.png) | ![The images in the dark theme](docs/images/images-dark.png) |
+| **Images**, oldest release first, with what is newer | **Images**, dark |
 | ![The pod grid in the dark theme](docs/images/grid-dark.png) | ![The clusters in the dark theme](docs/images/clusters-dark.png) |
 | **The pod grid**, dark | **Dark theme**, following the phone |
 
