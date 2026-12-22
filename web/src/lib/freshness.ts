@@ -54,3 +54,13 @@ export function lastKnown(c: Pick<ClusterSummary, 'reachable' | 'lastSeen' | 'er
   if (c.lastSeen) return `last known ${ago(c.lastSeen, now)}`
   return c.error ? 'not reachable' : ''
 }
+
+/**
+ * What a screen shows for a query: its data as soon as there is any, also
+ * when a later refetch failed (the summary line then says how old it is);
+ * the error only while there is nothing else.
+ */
+export function loadState(q: { data: unknown; isError: boolean }): 'loading' | 'failed' | 'ready' {
+  if (q.data !== undefined) return 'ready'
+  return q.isError ? 'failed' : 'loading'
+}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useSearchParams } from 'react-router-dom'
 import { Check, WifiOff } from 'lucide-react'
-import { lastKnown } from '../lib/freshness'
+import { lastKnown, loadState } from '../lib/freshness'
 import { useClusters, useEvents } from '../lib/queries'
 import { liveLabel, useLive } from '../lib/stream'
 import { Card } from '../components/Card'
@@ -35,6 +35,7 @@ export function Events() {
       { replace: true },
     )
   const events = q.data ?? []
+  const state = loadState(q)
   // The server answers from its caches, unreachable clusters included: their
   // events are as old as their last contact, never live.
   const down = (clusters.data ?? []).filter((c) => (!cluster || c.name === cluster) && lastKnown(c))
@@ -75,12 +76,12 @@ export function Events() {
         </div>
       )}
       <div className="mt-3">
-        {q.isPending ? (
+        {state === 'loading' ? (
           <div className="card h-[240px]" aria-hidden="true" />
-        ) : q.isError ? (
+        ) : state === 'failed' ? (
           <Card>
             <Empty icon={<WifiOff size={22} />} title="Cannot load events">
-              {q.error.message}
+              {q.error?.message}
             </Empty>
           </Card>
         ) : events.length === 0 ? (

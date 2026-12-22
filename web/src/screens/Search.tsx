@@ -2,9 +2,10 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Search as SearchIcon, SearchX, X } from 'lucide-react'
-import { lastKnown } from '../lib/freshness'
+import { lastKnown, loadState } from '../lib/freshness'
 import { refPath } from '../lib/paths'
 import { useClusters, useSearch } from '../lib/queries'
+import { liveLabel, useLive } from '../lib/stream'
 import { Card } from '../components/Card'
 import { Chip } from '../components/Chip'
 import { Empty } from '../components/Empty'
@@ -32,6 +33,8 @@ export function Search() {
 
   const r = useSearch(q)
   const results = r.data ?? []
+  const state = loadState(r)
+  const live = useLive()
   // Results come from the server's caches: an unreachable cluster's are its last known state.
   const clusters = useClusters().data
   const stale = (name: string) => lastKnown(clusters?.find((c) => c.name === name))
@@ -68,11 +71,11 @@ export function Search() {
               Pods, Deployments, Services, namespaces, nodes and every other kind the server has loaded, across all clusters.
             </Empty>
           </Card>
-        ) : r.isPending ? (
+        ) : state === 'loading' ? (
           <div className="card h-[200px]" aria-hidden="true" />
-        ) : r.isError ? (
+        ) : state === 'failed' ? (
           <Card>
-            <Empty title="Search failed">{r.error.message}</Empty>
+            <Empty title="Search failed">{r.error?.message}</Empty>
           </Card>
         ) : results.length === 0 ? (
           <Card>
@@ -85,6 +88,7 @@ export function Search() {
             <p className="t-mono mb-2 px-1 text-[10.5px] text-muted">
               {results.length} {results.length === 1 ? 'result' : 'results'}
               {results.length >= 50 && ' · the first 50; type more to narrow'}
+              {r.isError && ` · ${liveLabel(live, r)}`}
             </p>
             <Card>
               <ul className="divide-y divide-rule">

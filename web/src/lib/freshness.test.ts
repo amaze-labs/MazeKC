@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
 import { ApiError } from './api'
-import { detailNotice, lastKnown } from './freshness'
+import { detailNotice, lastKnown, loadState } from './freshness'
 
 const now = new Date('2026-11-22T12:00:00Z')
 const loaded = now.getTime() - 120_000
@@ -53,5 +53,16 @@ describe('lastKnown', () => {
   })
   it('says not reachable for a cluster that never answered', () => {
     expect(lastKnown({ reachable: false, error: 'timeout' }, now)).toBe('not reachable')
+  })
+})
+
+describe('loadState', () => {
+  it('waits for the first answer, or says it failed', () => {
+    expect(loadState({ data: undefined, isError: false })).toBe('loading')
+    expect(loadState({ data: undefined, isError: true })).toBe('failed')
+  })
+  it('keeps what is loaded when a refetch fails', () => {
+    expect(loadState({ data: ['a'], isError: false })).toBe('ready')
+    expect(loadState({ data: [], isError: true })).toBe('ready')
   })
 })
