@@ -9,7 +9,7 @@ cd "$root"
 [ -f dev/config.yaml ] || { echo "run dev/k3s/up.sh first" >&2; exit 1; }
 
 # A failed web build stops here: the binary would embed a stale PWA.
-(cd web && npm install --no-audit --no-fund && npm run build)
+(cd web && npm ci --no-audit --no-fund && npm run build)
 
 mkdir -p dev/bin
 CGO_ENABLED=0 go build -o dev/bin/mazekc ./cmd/mazekc

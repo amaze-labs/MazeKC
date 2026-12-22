@@ -41,7 +41,7 @@ This file holds what applies everywhere. The design and the decisions behind it 
 ## Local dev quick reference
 
 - Backend: `go run ./cmd/mazekc` with `MAZEKC_CONFIG`, `MAZEKC_PASSWORD_HASH` (`go run ./cmd/mazekc hash`), `MAZEKC_SESSION_KEY` (`openssl rand -base64 32`), `MAZEKC_SECURE_COOKIE=false` for http://localhost.
-- Frontend: `cd web && npm install && npm run dev` (Vite on :5173, proxying `/api` to :8080).
+- Frontend: `cd web && npm ci && npm run dev` (Vite on :5173, proxying `/api` to :8080).
 - Clusters to look at: `dev/k3s/up.sh` starts two disposable k3s clusters in Docker, seeds them and writes `dev/config.yaml`; `dev/k3s/down.sh` removes them.
 - The gate before every commit that touches code: `go vet ./... && go test -race ./...`; `cd web && npm run lint && npm test && npm run build`.
 - `go run ./cmd/mazekc check` validates a config and exits — use it after any config-schema change.

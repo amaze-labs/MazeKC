@@ -24,7 +24,7 @@ export MAZEKC_SECURE_COOKIE=false     # http://localhost
 go run ./cmd/mazekc
 
 # Frontend — terminal 2
-cd web && npm install && npm run dev    # Vite on 5173, proxying /api to :8080
+cd web && npm ci && npm run dev    # Vite on 5173, proxying /api to :8080
 ```
 
 `npm run build` writes the PWA to `internal/web/dist`, which the next
