@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getExcluded, imagePath, pickedClusters, releaseAge, releaseDate, repoHome, setExcluded, workloadsLabel } from './images'
+import { getExcluded, imagePath, noneShown, pickedClusters, pickOf, releaseAge, releaseDate, repoHome, setExcluded, workloadsLabel } from './images'
 
 let store: Map<string, string>
 beforeEach(() => {
@@ -42,7 +42,26 @@ describe('the cluster filter', () => {
   })
 })
 
+describe('the pick the server is asked for', () => {
+  const clusters = [{ name: 'homelab' }, { name: 'edge-pi' }]
+  it('needs no cluster list when none is left out', () => {
+    expect(pickOf([], { data: undefined, error: new Error('down') })).toEqual({ picked: null, ready: true, error: null })
+  })
+  it('waits for the list a pick needs, and says when it cannot come', () => {
+    expect(pickOf(['edge-pi'], { data: undefined, error: null })).toMatchObject({ ready: false, error: null })
+    const down = new Error('down')
+    expect(pickOf(['edge-pi'], { data: undefined, error: down })).toMatchObject({ ready: false, error: down })
+  })
+  it('goes on with the list it has when a refetch fails', () => {
+    expect(pickOf(['edge-pi'], { data: clusters, error: new Error('down') })).toEqual({ picked: ['homelab'], ready: true, error: null })
+  })
+})
+
 describe('labels', () => {
+  it('says why a filter shows nothing', () => {
+    expect(noneShown('newer')).toBe('No image has a newer release')
+    expect(noneShown('unmaintained')).toBe('No image looks unmaintained')
+  })
   it('says the workloads by kind, or as workloads when mixed', () => {
     expect(workloadsLabel({ Deployment: 1 }, 1)).toBe('1 deployment')
     expect(workloadsLabel({ StatefulSet: 2 }, 2)).toBe('2 statefulsets')

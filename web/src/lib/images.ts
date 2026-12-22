@@ -121,12 +121,26 @@ export function repoHome(repo: string): string {
   return i > 0 ? repo.slice(0, i) : repo
 }
 
+/**
+ * The clusters to ask the server for. A pick needs the cluster list: until
+ * it is there `ready` is false, and `error` says why it cannot come.
+ */
+export function pickOf(
+  off: string[],
+  clusters: { data: { name: string }[] | undefined; error: Error | null },
+): { picked: string[] | null; ready: boolean; error: Error | null } {
+  // Nothing left out: every cluster, no need to wait for the list.
+  if (off.length === 0) return { picked: null, ready: true, error: null }
+  if (!clusters.data) return { picked: [], ready: false, error: clusters.error }
+  return { picked: pickedClusters(clusters.data.map((c) => c.name), off), ready: true, error: null }
+}
+
 /** The clusters picked on the Images screen, as the server is asked for them. */
-export function usePickedClusters(): { picked: string[] | null; ready: boolean; toggle: (c: string) => void } {
+export function usePickedClusters() {
   const clusters = useClusters()
   const [off, toggle] = useExcluded()
-  const all = (clusters.data ?? []).map((c) => c.name)
-  // Nothing left out: every cluster, no need to wait for the list.
-  const ready = off.length === 0 || clusters.data !== undefined
-  return { picked: off.length === 0 ? null : pickedClusters(all, off), ready, toggle }
+  return { ...pickOf(off, clusters), toggle }
 }
+
+/** What a filter that matches no image says. */
+export const noneShown = (show: 'newer' | 'unmaintained') => (show === 'newer' ? 'No image has a newer release' : 'No image looks unmaintained')

@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, Check, MousePointerClick, Package, WifiOff } from 'lucide-react'
 import type { ImageCluster, ImageRow, Images as ImagesData } from '../lib/api'
 import { ago } from '../lib/format'
-import { imagePath, releaseAge, releaseDate, repoHome, usePickedClusters, workloadsLabel } from '../lib/images'
+import { imagePath, noneShown, releaseAge, releaseDate, repoHome, usePickedClusters, workloadsLabel } from '../lib/images'
 import { useIsDesktop } from '../lib/media'
 import { useImages } from '../lib/queries'
 import { Badge } from '../components/Badge'
@@ -32,13 +32,15 @@ type Show = 'all' | 'newer' | 'unmaintained'
  * picked beside it.
  */
 export function Images() {
-  const { picked, ready, toggle } = usePickedClusters()
+  const { picked, ready, error: pickError, toggle } = usePickedClusters()
   const q = useImages(picked, ready)
   const desktop = useIsDesktop()
   const [show, setShow] = useState<Show>('all')
   const [params] = useSearchParams()
   const selected = params.get('repo') ?? ''
   const d = q.data
+  // Without the cluster list a pick needs, the images are never asked for.
+  const error = pickError ?? q.error
 
   const rows = (d?.images ?? []).filter((r) => (show === 'newer' ? r.newest !== undefined : show === 'unmaintained' ? r.unmaintained : true))
   const picks = d?.clusters.filter((c) => c.selected).length ?? 0
@@ -68,11 +70,11 @@ export function Images() {
 
   const body = (
     <>
-      {(q.isPending || !ready) && <div className="card mt-5 h-[240px]" aria-hidden="true" />}
-      {q.isError && !d && (
+      {(q.isPending || !ready) && !error && <div className="card mt-5 h-[240px]" aria-hidden="true" />}
+      {error && !d && (
         <Card className="mt-5">
           <Empty icon={<WifiOff size={22} />} title="Cannot load the images">
-            {q.error.message}
+            {error.message}
           </Empty>
         </Card>
       )}
@@ -81,6 +83,11 @@ export function Images() {
           <Empty icon={<Package size={22} />} title={picks === 0 ? 'No cluster picked' : 'No images running'}>
             {picks === 0 ? 'Pick a cluster above to see its images.' : 'The clusters picked run no workloads yet.'}
           </Empty>
+        </Card>
+      )}
+      {d && d.summary.total > 0 && rows.length === 0 && show !== 'all' && (
+        <Card className="mt-5">
+          <Empty icon={<Check size={22} />} title={noneShown(show)} />
         </Card>
       )}
     </>

@@ -21,23 +21,25 @@ import { TopBar } from '../components/TopBar'
  * registry said and when.
  */
 export function ImageDetail({ repo, embedded = false }: { repo: string; embedded?: boolean }) {
-  const { picked, ready } = usePickedClusters()
+  const { picked, ready, error: pickError } = usePickedClusters()
   const q = useImageDetail(repo, picked, ready)
   const back = useBack({ to: '/images', label: 'Images' })
   const d = q.data
   const r = d?.image
+  const error = pickError ?? q.error
+  const notRunning = error instanceof ApiError && error.status === 404
 
   return (
     <div className={embedded ? '' : 'px-4 pb-6'}>
       {!embedded && <TopBar back={back} />}
-      {(q.isPending || !ready) && repo && <div className="card mt-3 h-[240px]" aria-hidden="true" />}
-      {(!repo || (q.isError && !d)) && (
+      {(q.isPending || !ready) && !error && repo && <div className="card mt-3 h-[240px]" aria-hidden="true" />}
+      {(!repo || (error && !d)) && (
         <Card className={embedded ? '' : 'mt-3'}>
           <Empty
-            icon={q.error instanceof ApiError && q.error.status === 404 ? <Package size={22} /> : <WifiOff size={22} />}
-            title={q.error instanceof ApiError && q.error.status === 404 ? 'Not running in the clusters picked' : 'Cannot load the image'}
+            icon={notRunning ? <Package size={22} /> : <WifiOff size={22} />}
+            title={notRunning ? 'Not running in the clusters picked' : 'Cannot load the image'}
           >
-            {q.error instanceof ApiError && q.error.status === 404 ? 'Pick more clusters on the Images screen.' : (q.error?.message ?? 'No image named.')}
+            {notRunning ? 'Pick more clusters on the Images screen.' : (error?.message ?? 'No image named.')}
           </Empty>
         </Card>
       )}
