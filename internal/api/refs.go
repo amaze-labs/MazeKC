@@ -292,6 +292,41 @@ func since(obj runtime.Object) time.Time {
 	return latest
 }
 
+// sinceIn is since for a cached object. A StatefulSet or DaemonSet has no
+// condition that dates its failure: the pod of its own that has been failing
+// the longest does.
+func sinceIn(t *cluster.Triage, o cachedObject) time.Time {
+	var oldest time.Time
+	switch o.obj.(type) {
+	case *appsv1.StatefulSet, *appsv1.DaemonSet:
+		pods, err := t.Pods().Pods(o.meta.GetNamespace()).List(labels.Everything())
+		if err != nil {
+			break
+		}
+		for _, p := range pods {
+			if !ownedBy(p, string(o.meta.GetUID())) || podReady(p) {
+				continue
+			}
+			if s := since(p); oldest.IsZero() || s.Before(oldest) {
+				oldest = s
+			}
+		}
+	}
+	if oldest.IsZero() {
+		return since(o.obj)
+	}
+	return oldest
+}
+
+func podReady(p *corev1.Pod) bool {
+	for _, c := range p.Status.Conditions {
+		if c.Type == corev1.PodReady {
+			return c.Status == corev1.ConditionTrue
+		}
+	}
+	return false
+}
+
 // statusOf is obj's display status as every screen shows it: status.OfOwned
 // fed from c's caches with what obj owns (a StatefulSet's pods, a CronJob's
 // Jobs). It never contacts the API server.

@@ -60,7 +60,7 @@ func issues(c *cluster.Cluster, now time.Time) []AttentionItem {
 			now.Sub(p.CreationTimestamp.Time) < pendingGrace {
 			return
 		}
-		s := since(o.obj)
+		s := sinceIn(t, o)
 		out = append(out, AttentionItem{Cluster: c.Name(), Ref: o.ref(), Status: st, Since: rfc3339(s), since: s,
 			owners: ownerChain(t, o)})
 	})

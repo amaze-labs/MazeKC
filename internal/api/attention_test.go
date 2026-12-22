@@ -158,3 +158,43 @@ func TestOwnedStatusInListsAndDetails(t *testing.T) {
 		t.Fatalf("cronjob detail status = %+v", d.Status)
 	}
 }
+
+// A StatefulSet or DaemonSet has no condition that dates its failure: its
+// longest-failing pod does, not the age of the object.
+func TestAttentionSinceFromTheFailingPods(t *testing.T) {
+	ds := &appsv1.DaemonSet{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "tools", Name: "agent", UID: "uid-ds", Generation: 1, CreationTimestamp: ago(90 * 24 * time.Hour)},
+		Status:     appsv1.DaemonSetStatus{ObservedGeneration: 1, DesiredNumberScheduled: 3, CurrentNumberScheduled: 3, UpdatedNumberScheduled: 3, NumberReady: 1},
+	}
+	pod := func(name string, ready corev1.ConditionStatus, since time.Duration) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "tools", Name: name, UID: types.UID("uid-" + name), CreationTimestamp: ago(80 * 24 * time.Hour),
+				OwnerReferences: owner("apps/v1", "DaemonSet", "agent", "uid-ds")},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Image: "registry.example.com/tools/agent:1"}}},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning,
+				Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: ready, LastTransitionTime: ago(since)}}},
+		}
+	}
+	a, _ := fixture{kube: append(feedSync(), ds,
+		pod("agent-a", corev1.ConditionTrue, 70*24*time.Hour), pod("agent-b", corev1.ConditionFalse, 20*time.Minute),
+		pod("agent-c", corev1.ConditionFalse, 5*time.Minute))}.start(t)
+	var body struct {
+		Items []struct {
+			Ref   jsonRef   `json:"ref"`
+			Since time.Time `json:"since"`
+		} `json:"items"`
+	}
+	get(t, a, "/api/attention", 200, &body)
+	want := map[string]time.Time{"DaemonSet/agent": ago(20 * time.Minute).Time, "StatefulSet/indexer": ago(50 * time.Minute).Time}
+	for _, it := range body.Items {
+		if w, ok := want[it.Ref.Kind+"/"+it.Ref.Name]; ok {
+			delete(want, it.Ref.Kind+"/"+it.Ref.Name)
+			if d := it.Since.Sub(w).Abs(); d > time.Minute {
+				t.Errorf("%s since %v, want %v", it.Ref.Name, it.Since, w)
+			}
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("not listed: %v", want)
+	}
+}
