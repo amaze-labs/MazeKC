@@ -10,7 +10,7 @@ import { categoryPath, listPath, refPath } from '../lib/paths'
 import { useKinds, useOverview } from '../lib/queries'
 import { liveLabel, useLive } from '../lib/stream'
 import { Badge } from '../components/Badge'
-import { DOT, TEXT } from '../lib/tone'
+import { DOT, TEXT, whyClass } from '../lib/tone'
 import { Card, SectionHead } from '../components/Card'
 import { Chip } from '../components/Chip'
 import { Empty } from '../components/Empty'
@@ -103,7 +103,7 @@ function Hero({ c, liveText }: { c: ClusterSummary; liveText: string }) {
         </div>
       ) : (
         c.topIssue && (
-          <Link to={refPath(c.name, c.topIssue.ref)} className={c.topIssue.status.state === 'bad' ? 'why' : 'why why-warn'}>
+          <Link to={refPath(c.name, c.topIssue.ref)} className={whyClass(c.topIssue.status.state)}>
             <TriangleAlert size={14} className="shrink-0" aria-hidden="true" />
             <span className="truncate">
               {c.topIssue.ref.name} · {c.topIssue.status.label}

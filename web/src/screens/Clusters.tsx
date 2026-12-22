@@ -9,6 +9,7 @@ import { useClusterView, useGridGroup, type ClusterView, type GridGroup } from '
 import { useClusters, usePodGrid } from '../lib/queries'
 import { sortClusters } from '../lib/sort'
 import { liveLabel, useLive } from '../lib/stream'
+import { whyClass } from '../lib/tone'
 import { Badge } from '../components/Badge'
 import { Card, SectionHead } from '../components/Card'
 import { Empty } from '../components/Empty'
@@ -148,7 +149,7 @@ function PodSummary({ clusters, all }: { clusters: ClusterSummary[]; all: Cluste
         </div>
       </div>
       {worst?.topIssue && (
-        <Link to={refPath(worst.name, worst.topIssue.ref)} className="why">
+        <Link to={refPath(worst.name, worst.topIssue.ref)} className={whyClass(worst.topIssue.status.state)}>
           <TriangleAlert size={14} className="shrink-0" aria-hidden="true" />
           <span className="truncate">
             {worst.topIssue.ref.name}: {worst.topIssue.status.label}

@@ -7,7 +7,7 @@ import { ago, shortVersion } from '../lib/format'
 import { setNamespace } from '../lib/namespace'
 import { clusterPath, listPath, podsOnNodePath, refPath } from '../lib/paths'
 import { CELL_ORDER, CELL_WORD, cellRuns, cellTotal, groupLabel, legendTotals, type CellState } from '../lib/podgrid'
-import { DOT, TEXT } from '../lib/tone'
+import { DOT, TEXT, whyClass } from '../lib/tone'
 import { Badge } from './Badge'
 import { Card } from './Card'
 import { Empty } from './Empty'
@@ -202,7 +202,7 @@ function ClusterCard({ s, g, group }: { s: ClusterSummary; g?: Grid; group: Grid
       ) : (
         group === 'cluster' &&
         s.topIssue && (
-          <Link to={refPath(s.name, s.topIssue.ref)} className="why">
+          <Link to={refPath(s.name, s.topIssue.ref)} className={whyClass(s.topIssue.status.state)}>
             <TriangleAlert size={14} className="shrink-0" aria-hidden="true" />
             <span className="truncate">
               {s.topIssue.ref.name}: {s.topIssue.status.label}

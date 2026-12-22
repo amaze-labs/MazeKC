@@ -33,3 +33,6 @@ export const DOT: Record<State, string> = {
 
 /** The left stripe of a row that needs a look. */
 export const STRIPE: Partial<Record<State, string>> = { bad: 'bg-bad', warn: 'bg-warn' }
+
+/** The line that says why, under a card: red for the grave state, amber otherwise. */
+export const whyClass = (s: State) => (s === 'bad' ? 'why' : 'why why-warn')

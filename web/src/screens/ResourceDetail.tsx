@@ -12,6 +12,7 @@ import { useBack } from '../lib/nav'
 import { listPath } from '../lib/paths'
 import { keys, useClusters, useDetail } from '../lib/queries'
 import { watchDetailEvents } from '../lib/stream'
+import { whyClass } from '../lib/tone'
 import { Badge } from '../components/Badge'
 import { Card, SectionHead } from '../components/Card'
 import { Chip } from '../components/Chip'
@@ -212,7 +213,7 @@ function Hero({ d, cluster }: { d: Detail; cluster: string }) {
         </div>
       </div>
       {line && (
-        <div className={d.status.state === 'bad' ? 'why' : 'why why-warn'}>
+        <div className={whyClass(d.status.state)}>
           <TriangleAlert size={14} className="shrink-0" aria-hidden="true" />
           <span className="min-w-0 break-words">{line}</span>
         </div>
