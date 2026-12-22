@@ -4,9 +4,12 @@ package api
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"sort"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -14,13 +17,31 @@ import (
 // Secret, its data in clear.
 const lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
 
+// wranglerApplied is the same for what k3s and Rancher apply, compressed.
+const wranglerApplied = "objectset.rio.cattle.io/applied"
+
+// holdsApplied reports whether a Secret's annotation keeps a copy of the
+// Secret, values included: one of the known names, any tool's own
+// "last-applied" one, or a JSON object with data or stringData.
+func holdsApplied(name string, value any) bool {
+	if name == wranglerApplied || strings.Contains(name, "last-applied") {
+		return true
+	}
+	s, _ := value.(string)
+	var copied struct {
+		Data       json.RawMessage `json:"data"`
+		StringData json.RawMessage `json:"stringData"`
+	}
+	return json.Unmarshal([]byte(s), &copied) == nil && (copied.Data != nil || copied.StringData != nil)
+}
+
 // redact prepares an object for a response, in place. It is the one place
 // where objects are cleaned before they leave the server:
 //   - managedFields are dropped from every object;
 //   - for a Secret, every data and stringData value becomes
 //     "<redacted: N bytes>" (N = decoded length for data, raw length for
-//     stringData) and the last-applied-configuration annotation, which
-//     carries the values, is removed.
+//     stringData) and the annotations where kubectl and other tools keep
+//     the object they applied, values included, are removed (holdsApplied).
 //
 // kind is the kind the caller resolved for the object; the object is a
 // Secret when either kind or its own "kind" field says so, so an object
@@ -36,7 +57,7 @@ func redact(obj map[string]any, kind string) {
 	}
 	if md != nil {
 		if ann, ok := md["annotations"].(map[string]any); ok {
-			delete(ann, lastApplied)
+			maps.DeleteFunc(ann, holdsApplied)
 		}
 	}
 	if data, ok := obj["data"].(map[string]any); ok {

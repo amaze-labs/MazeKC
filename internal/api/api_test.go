@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -702,6 +703,30 @@ func TestRedactSecretStringDataAndLastApplied(t *testing.T) {
 	}
 	if _, ok := cm["metadata"].(map[string]any)["managedFields"]; ok {
 		t.Fatal("configmap managedFields kept")
+	}
+}
+
+// Tools other than kubectl also keep the object they applied in an annotation.
+func TestRedactSecretAppliedByOtherTools(t *testing.T) {
+	ann := map[string]any{
+		"objectset.rio.cattle.io/applied":    "H4sIAAAAAAAA/6tWSkksSVSyUqhWKkktLlGyUkrOT0lVqq0FAA==", // k3s, Rancher: base64 of gzip
+		"example.com/last-applied":           "UEsDBBQACAgI",
+		"kapp.k14s.io/original":              `{"kind":"Secret","stringData":{"password":"hunter2-hunter2"}}`,
+		"tool.example.com/snapshot":          `{"kind":"Secret","data":{"password":"aHVudGVyMg=="}}`,
+		"objectset.rio.cattle.io/id":         "relay",
+		"kubernetes.io/service-account.name": "default",
+		"example.com/settings":               `{"database":"relay"}`,
+	}
+	obj := map[string]any{"kind": "Secret", "metadata": map[string]any{"name": "relay", "annotations": ann},
+		"data": map[string]any{"password": "aHVudGVyMg=="}}
+	redact(obj, "Secret")
+	var left []string
+	for k := range ann {
+		left = append(left, k)
+	}
+	slices.Sort(left)
+	if want := []string{"example.com/settings", "kubernetes.io/service-account.name", "objectset.rio.cattle.io/id"}; !slices.Equal(left, want) {
+		t.Fatalf("annotations left = %v, want %v", left, want)
 	}
 }
 
