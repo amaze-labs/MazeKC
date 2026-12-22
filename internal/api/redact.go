@@ -4,35 +4,24 @@ package api
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"sort"
-	"strings"
 	"unicode/utf8"
 )
 
-// lastApplied holds the whole object as last applied by kubectl: for a
-// Secret, its data in clear.
-const lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
-
-// wranglerApplied is the same for what k3s and Rancher apply, compressed.
-const wranglerApplied = "objectset.rio.cattle.io/applied"
-
-// holdsApplied reports whether a Secret's annotation keeps a copy of the
-// Secret, values included: one of the known names, any tool's own
-// "last-applied" one, or a JSON object with data or stringData.
-func holdsApplied(name string, value any) bool {
-	if name == wranglerApplied || strings.Contains(name, "last-applied") {
-		return true
-	}
-	s, _ := value.(string)
-	var copied struct {
-		Data       json.RawMessage `json:"data"`
-		StringData json.RawMessage `json:"stringData"`
-	}
-	return json.Unmarshal([]byte(s), &copied) == nil && (copied.Data != nil || copied.StringData != nil)
+// harmlessAnnotations are the annotations of a Secret sent as they are.
+// Every other one has its value replaced by its size: kubectl, k3s, Rancher
+// and others keep the whole object they applied in one, and any tool may
+// write a value in one of its own. Add only names whose value can never be,
+// or hold, a secret.
+var harmlessAnnotations = map[string]bool{
+	"argocd.argoproj.io/tracking-id":     true,
+	"kubernetes.io/service-account.name": true,
+	"kubernetes.io/service-account.uid":  true,
+	"meta.helm.sh/release-name":          true,
+	"meta.helm.sh/release-namespace":     true,
+	"objectset.rio.cattle.io/id":         true,
 }
 
 // redact prepares an object for a response, in place. It is the one place
@@ -40,8 +29,8 @@ func holdsApplied(name string, value any) bool {
 //   - managedFields are dropped from every object;
 //   - for a Secret, every data and stringData value becomes
 //     "<redacted: N bytes>" (N = decoded length for data, raw length for
-//     stringData) and the annotations where kubectl and other tools keep
-//     the object they applied, values included, are removed (holdsApplied).
+//     stringData), and so does the value of every annotation outside
+//     harmlessAnnotations.
 //
 // kind is the kind the caller resolved for the object; the object is a
 // Secret when either kind or its own "kind" field says so, so an object
@@ -57,7 +46,18 @@ func redact(obj map[string]any, kind string) {
 	}
 	if md != nil {
 		if ann, ok := md["annotations"].(map[string]any); ok {
-			maps.DeleteFunc(ann, holdsApplied)
+			for k, v := range ann {
+				if harmlessAnnotations[k] {
+					continue
+				}
+				if s, ok := v.(string); ok {
+					ann[k] = redacted(len(s))
+				} else {
+					ann[k] = "<redacted>"
+				}
+			}
+		} else if md["annotations"] != nil {
+			md["annotations"] = "<redacted>"
 		}
 	}
 	if data, ok := obj["data"].(map[string]any); ok {

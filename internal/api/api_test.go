@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -644,7 +644,7 @@ func TestDetailSecretRedacted(t *testing.T) {
 	a, _ := fixture{}.start(t)
 	rec := get(t, a, "/api/clusters/homelab/r/core/v1/secrets/photo-ml/trainer-token", 200, nil)
 	body := rec.Body.String()
-	if strings.Contains(body, "czNjcjN0") || strings.Contains(body, testSecretValue) || strings.Contains(body, "last-applied") {
+	if strings.Contains(body, "czNjcjN0") || strings.Contains(body, testSecretValue) {
 		t.Fatalf("secret leaked: %s", body)
 	}
 	var d jsonDetail
@@ -657,7 +657,7 @@ func TestDetailSecretRedacted(t *testing.T) {
 		d.Secret.Keys[0].Name != "ca.crt" || d.Secret.Keys[0].Bytes != 3 || d.Secret.Keys[1].Bytes != 12 {
 		t.Fatalf("secret block = %+v", d.Secret)
 	}
-	if ann := d.Object["metadata"].(map[string]any)["annotations"].(map[string]any); ann["team"] != "photo-ml" {
+	if ann := d.Object["metadata"].(map[string]any)["annotations"].(map[string]any); ann["team"] != "<redacted: 8 bytes>" {
 		t.Fatalf("annotations = %v", ann)
 	}
 }
@@ -692,7 +692,7 @@ func TestRedactSecretStringDataAndLastApplied(t *testing.T) {
 		t.Fatalf("stringData = %v", got)
 	}
 	ann := obj["metadata"].(map[string]any)["annotations"].(map[string]any)
-	if _, ok := ann["kubectl.kubernetes.io/last-applied-configuration"]; ok || ann["owner"] != "edge" {
+	if ann["kubectl.kubernetes.io/last-applied-configuration"] != "<redacted: 45 bytes>" || ann["owner"] != "<redacted: 4 bytes>" {
 		t.Fatalf("annotations = %v", ann)
 	}
 	// Non-secrets keep their data but lose managedFields.
@@ -706,41 +706,53 @@ func TestRedactSecretStringDataAndLastApplied(t *testing.T) {
 	}
 }
 
-// Tools other than kubectl also keep the object they applied in an annotation.
-func TestRedactSecretAppliedByOtherTools(t *testing.T) {
+// Any tool can write a Secret's value, or a copy of the whole Secret, in an
+// annotation of its own: only the ones known to be harmless keep their value.
+func TestRedactSecretAnnotations(t *testing.T) {
 	ann := map[string]any{
-		"objectset.rio.cattle.io/applied":    "H4sIAAAAAAAA/6tWSkksSVSyUqhWKkktLlGyUkrOT0lVqq0FAA==", // k3s, Rancher: base64 of gzip
-		"example.com/last-applied":           "UEsDBBQACAgI",
-		"kapp.k14s.io/original":              `{"kind":"Secret","stringData":{"password":"hunter2-hunter2"}}`,
-		"tool.example.com/snapshot":          `{"kind":"Secret","data":{"password":"aHVudGVyMg=="}}`,
-		"objectset.rio.cattle.io/id":         "relay",
-		"kubernetes.io/service-account.name": "default",
-		"example.com/settings":               `{"database":"relay"}`,
+		"kubectl.kubernetes.io/last-applied-configuration": `{"data":{"password":"aHVudGVyMg=="}}`,
+		"objectset.rio.cattle.io/applied":                  "H4sIAAAA", // k3s, Rancher: base64 of gzip
+		"tool.example.com/token":                           "hunter2",
+		"tool.example.com/odd":                             7,
+		"kubernetes.io/service-account.name":               "relay",
+		"meta.helm.sh/release-name":                        "relay",
 	}
-	obj := map[string]any{"kind": "Secret", "metadata": map[string]any{"name": "relay", "annotations": ann},
-		"data": map[string]any{"password": "aHVudGVyMg=="}}
-	redact(obj, "Secret")
-	var left []string
-	for k := range ann {
-		left = append(left, k)
+	redact(map[string]any{"kind": "Secret", "metadata": map[string]any{"name": "relay", "annotations": ann}}, "Secret")
+	want := map[string]any{
+		"kubectl.kubernetes.io/last-applied-configuration": "<redacted: 36 bytes>",
+		"objectset.rio.cattle.io/applied":                  "<redacted: 8 bytes>",
+		"tool.example.com/token":                           "<redacted: 7 bytes>",
+		"tool.example.com/odd":                             "<redacted>",
+		"kubernetes.io/service-account.name":               "relay",
+		"meta.helm.sh/release-name":                        "relay",
 	}
-	slices.Sort(left)
-	if want := []string{"example.com/settings", "kubernetes.io/service-account.name", "objectset.rio.cattle.io/id"}; !slices.Equal(left, want) {
-		t.Fatalf("annotations left = %v, want %v", left, want)
+	if !maps.Equal(ann, want) {
+		t.Fatalf("annotations = %v\nwant %v", ann, want)
+	}
+	odd := map[string]any{"kind": "Secret", "metadata": map[string]any{"annotations": "hunter2"}}
+	redact(odd, "Secret")
+	if got := odd["metadata"].(map[string]any)["annotations"]; got != "<redacted>" {
+		t.Errorf("annotations that are no map = %v", got)
+	}
+	// Any other kind keeps its annotations.
+	cm := map[string]any{"kind": "ConfigMap", "metadata": map[string]any{"annotations": map[string]any{"owner": "edge"}}}
+	redact(cm, "ConfigMap")
+	if got := cm["metadata"].(map[string]any)["annotations"].(map[string]any)["owner"]; got != "edge" {
+		t.Errorf("a ConfigMap's annotation = %v", got)
 	}
 }
 
 func TestRedactSecretWithoutKindField(t *testing.T) {
 	obj := map[string]any{
-		"metadata": map[string]any{"name": "relay", "annotations": map[string]any{lastApplied: "{}"}},
+		"metadata": map[string]any{"name": "relay", "annotations": map[string]any{"owner": "edge"}},
 		"data":     map[string]any{"token": "czNjcjN0LXZhbHVl"},
 	}
 	redact(obj, "Secret")
 	if got := obj["data"].(map[string]any)["token"]; got != "<redacted: 12 bytes>" {
 		t.Fatalf("data = %v", got)
 	}
-	if _, ok := obj["metadata"].(map[string]any)["annotations"].(map[string]any)[lastApplied]; ok {
-		t.Fatal("last-applied kept")
+	if got := obj["metadata"].(map[string]any)["annotations"].(map[string]any)["owner"]; got != "<redacted: 4 bytes>" {
+		t.Fatalf("annotation = %v", got)
 	}
 	// The object's own field is enough too.
 	own := map[string]any{"kind": "Secret", "data": map[string]any{"k": "dg=="}}

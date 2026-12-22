@@ -32,7 +32,8 @@ The server and PWA (`ghcr.io/amaze-labs/mazekc`) and the example manifests in
 - **Read-only**: it calls only `list` and `watch` on resources and `get` on
   `pods/log`. A finding that makes it send anything else to an API server is
   a vulnerability.
-- **Secrets stay on the server**: every response replaces Secret values with
+- **Secrets stay on the server**: every response replaces Secret values, and
+  the values of a Secret's annotations except a few known to be harmless, with
   their size, and a value can leave only through the `reveal` endpoint, one at
   a time, only when `secrets.revealValues` is `true`.
 - **Credentials stay on the server**: kubeconfigs, tokens and client

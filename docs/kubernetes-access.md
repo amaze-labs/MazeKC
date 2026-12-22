@@ -170,8 +170,10 @@ left is on `pods/log`, which the Logs tab needs and which reads, nothing more.
 ## Secrets
 
 MazeKC itself replaces every Secret value with its size before it answers,
-drops the annotations where kubectl, k3s, Rancher and similar tools keep the
-object they applied (they hold the data) and can reveal one value at a time only when `secrets.revealValues` is `true`.
+does the same to its annotations (kubectl, k3s, Rancher and other tools keep a
+copy of the object there; only a few harmless ones, such as the ServiceAccount
+or Helm release name, stay readable) and can reveal one value at a time only
+when `secrets.revealValues` is `true`.
 The default role still grants `list` on Secrets, though, and a list carries
 the values: the credential can read them directly with
 `kubectl get secrets -o yaml`. This is deliberate, so that MazeKC can show
