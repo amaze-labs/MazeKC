@@ -185,7 +185,8 @@ function why(d: Detail): string | null {
 
 function Hero({ d, cluster }: { d: Detail; cluster: string }) {
   const main = (d.containers ?? []).filter((c) => !c.init)
-  const restarts = main.reduce((n, c) => n + c.restarts, 0)
+  // Sidecars too, as the server counts them in the list.
+  const restarts = (d.containers ?? []).filter((c) => !c.init || c.sidecar).reduce((n, c) => n + c.restarts, 0)
   const ready = main.filter((c) => c.ready).length
   const line = why(d)
   const long = d.ref.name.length > 24

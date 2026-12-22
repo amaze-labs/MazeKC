@@ -225,3 +225,24 @@ func TestPodUnschedulableWithInitContainers(t *testing.T) {
 		t.Errorf("reason = %q", s.Reason)
 	}
 }
+
+func TestRestartsCountSidecars(t *testing.T) {
+	always := corev1.ContainerRestartPolicyAlways
+	p := &corev1.Pod{
+		Spec: corev1.PodSpec{
+			InitContainers: []corev1.Container{{Name: "migrate"}, {Name: "proxy", RestartPolicy: &always}},
+			Containers:     []corev1.Container{{Name: "main"}},
+		},
+		Status: corev1.PodStatus{
+			InitContainerStatuses: []corev1.ContainerStatus{{Name: "migrate", RestartCount: 1}, {Name: "proxy", RestartCount: 7}},
+			ContainerStatuses:     []corev1.ContainerStatus{{Name: "main", RestartCount: 2}},
+		},
+	}
+	if got := Cells(p, testNow)["restarts"]; got != "9" {
+		t.Errorf("restarts = %s, want 9: the sidecar's and the container's, not the init container's", got)
+	}
+	cs := Containers(p, testNow)
+	if cs[0].Sidecar || !cs[1].Sidecar || cs[2].Sidecar {
+		t.Errorf("sidecar flags = %v %v %v", cs[0].Sidecar, cs[1].Sidecar, cs[2].Sidecar)
+	}
+}

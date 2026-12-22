@@ -176,6 +176,8 @@ export interface Condition {
 export interface Container {
   name: string
   init: boolean
+  /** An init container that runs for the pod's whole life. */
+  sidecar?: boolean
   image: string
   state: Status
   ready: boolean

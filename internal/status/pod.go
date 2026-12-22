@@ -62,10 +62,7 @@ func podStatus(p *corev1.Pod, now time.Time) Status {
 		if n := len(p.Spec.InitContainers); n > 0 {
 			// A native sidecar (restartPolicy Always) never terminates: it is
 			// done once started, as the kubelet then moves on to the next one.
-			sidecar := make(map[string]bool, n)
-			for _, c := range p.Spec.InitContainers {
-				sidecar[c.Name] = c.RestartPolicy != nil && *c.RestartPolicy == corev1.ContainerRestartPolicyAlways
-			}
+			sidecar := sidecars(p)
 			done := 0
 			for i := range p.Status.InitContainerStatuses {
 				cs := &p.Status.InitContainerStatuses[i]
@@ -165,8 +162,28 @@ func orDefault(s, d string) string {
 	return s
 }
 
+// sidecars names p's native sidecars: init containers with restartPolicy
+// Always, which run beside the containers for the pod's whole life.
+func sidecars(p *corev1.Pod) map[string]bool {
+	out := map[string]bool{}
+	for _, c := range p.Spec.InitContainers {
+		if c.RestartPolicy != nil && *c.RestartPolicy == corev1.ContainerRestartPolicyAlways {
+			out[c.Name] = true
+		}
+	}
+	return out
+}
+
+// podRestarts counts the restarts of p's containers and sidecars. An init
+// container that had to be retried is not running trouble.
 func podRestarts(p *corev1.Pod) int32 {
 	var n int32
+	sidecar := sidecars(p)
+	for i := range p.Status.InitContainerStatuses {
+		if cs := &p.Status.InitContainerStatuses[i]; sidecar[cs.Name] {
+			n += cs.RestartCount
+		}
+	}
 	for i := range p.Status.ContainerStatuses {
 		n += p.Status.ContainerStatuses[i].RestartCount
 	}
@@ -190,8 +207,10 @@ type Termination struct {
 
 // Container is one (init) container of a pod with its state.
 type Container struct {
-	Name            string       `json:"name"`
-	Init            bool         `json:"init"`
+	Name string `json:"name"`
+	Init bool   `json:"init"`
+	// Sidecar: an init container that runs for the pod's whole life.
+	Sidecar         bool         `json:"sidecar,omitempty"`
 	Image           string       `json:"image"`
 	State           Status       `json:"state"`
 	Ready           bool         `json:"ready"`
@@ -204,13 +223,14 @@ type Container struct {
 // Containers lists the init containers, then the containers, of pod.
 func Containers(pod *corev1.Pod, _ time.Time) []Container {
 	var out []Container
+	sidecar := sidecars(pod)
 	add := func(specs []corev1.Container, statuses []corev1.ContainerStatus, init bool) {
 		byName := make(map[string]*corev1.ContainerStatus, len(statuses))
 		for i := range statuses {
 			byName[statuses[i].Name] = &statuses[i]
 		}
 		for _, sp := range specs {
-			c := Container{Name: sp.Name, Init: init, Image: sp.Image, State: Status{State: Unknown, Label: "Waiting"},
+			c := Container{Name: sp.Name, Init: init, Sidecar: init && sidecar[sp.Name], Image: sp.Image, State: Status{State: Unknown, Label: "Waiting"},
 				Requests: quantities(sp.Resources.Requests), Limits: quantities(sp.Resources.Limits)}
 			if cs := byName[sp.Name]; cs != nil {
 				c.Ready, c.Restarts = cs.Ready, cs.RestartCount
