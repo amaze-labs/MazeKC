@@ -305,6 +305,17 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+// An image pinned by digest alone is compared with the newest release, so that one is dated too.
+func TestRoundDatesTheNewestForADigestAlone(t *testing.T) {
+	f := newFakeRegistry(t)
+	s := f.service(t, day(0))
+	w := Want{Ref: Ref{Host: f.host(), Path: "team/app"}, Digests: []string{digestOf("b")}, Pulled: true}
+	s.Round(context.Background(), []Want{w}, nil)
+	if info := s.Info(w.Ref.Repo()); info.Released("2.0", "").IsZero() {
+		t.Errorf("the newest release has no date: %+v", info)
+	}
+}
+
 func TestRoundReportsALogin(t *testing.T) {
 	f := newFakeRegistry(t)
 	now := day(0)

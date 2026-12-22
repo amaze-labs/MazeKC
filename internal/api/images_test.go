@@ -281,3 +281,29 @@ func TestImageWants(t *testing.T) {
 		t.Error("an image no pod reports (no imageID) is not pulled")
 	}
 }
+
+func TestImagePinnedByDigestAlone(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		newest   registry.Dated
+		upToDate bool
+		newer    bool
+	}{
+		{"the newest release itself", registry.Dated{Digest: sha("2"), Released: imgDay(2026, 12, 1)}, true, false},
+		{"one platform of the newest", registry.Dated{Digest: sha("8"), Released: imgDay(2026, 12, 1).Add(time.Hour)}, false, false},
+		{"an older release", registry.Dated{Digest: sha("9"), Released: imgDay(2026, 12, 12)}, false, true},
+		{"newest without a date", registry.Dated{Digest: sha("9")}, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := imagesAPI(t)
+			a.images = registry.NewForTest(registry.Config{Enabled: true}, &registry.Info{Repo: "ghcr.io/example/httpbin", ReadAt: imgNow,
+				Tags: []string{"1.0", "2.0"}, ByTag: map[string]registry.Dated{"2.0": c.newest},
+				ByDigest: map[string]time.Time{sha("2"): imgDay(2026, 12, 1)}})
+			var d ImageDetail
+			get(t, a, "/api/images/detail?repo=ghcr.io/example/httpbin", 200, &d)
+			if d.Image.UpToDate != c.upToDate || (d.Image.Newest != nil) != c.newer {
+				t.Errorf("up to date %v, newest %+v", d.Image.UpToDate, d.Image.Newest)
+			}
+		})
+	}
+}

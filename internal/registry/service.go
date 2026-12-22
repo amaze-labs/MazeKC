@@ -247,7 +247,8 @@ func (s *Service) due(w Want, prev *Info, now time.Time) (full, due bool) {
 }
 
 // needed is every tag of w's repository worth a date: the tags in use and
-// what is above them.
+// what is above them; for a digest in use, the newest release to compare it
+// with.
 func needed(w Want, tags []string) []string {
 	var out []string
 	add := func(t string) {
@@ -263,6 +264,9 @@ func needed(w Want, tags []string) []string {
 		for _, r := range u.Recent {
 			add(r)
 		}
+	}
+	if len(w.Digests) > 0 {
+		add(upgradesFor("", tags).Newest)
 	}
 	return out
 }

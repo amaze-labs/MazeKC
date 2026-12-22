@@ -522,11 +522,26 @@ func (a *API) imageRow(uses []imageUse, now time.Time) (ImageRow, *registry.Info
 		if row.UpToDate {
 			row.Newest = nil
 		}
+	} else if tag == "" && row.Newest != nil {
+		// A digest alone: no tag says where it stands, so it is compared with
+		// the newest release by digest, then by date.
+		newest := info.ByTag[up.Newest]
+		row.UpToDate = newest.Digest != "" && newest.Digest == oldest.digest
+		if row.UpToDate || !releasedAfter(newest.Released, oldestAt) {
+			row.Newest = nil
+		}
 	}
 	last := info.Newest()
 	row.LastRelease = rfc3339(last)
 	row.Unmaintained = status.Unmaintained(last, now)
 	return row, info
+}
+
+// releasedAfter reports whether release a came out after b, both known. The
+// images of one release for different platforms are built minutes or hours
+// apart: within a day they are the same release.
+func releasedAfter(a, b time.Time) bool {
+	return !a.IsZero() && !b.IsZero() && a.Sub(b) > 24*time.Hour
 }
 
 // releasedOf is when the release u runs came out, zero when not known.
