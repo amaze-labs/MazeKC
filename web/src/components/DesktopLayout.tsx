@@ -8,7 +8,7 @@ import { CATEGORY_ORDER, CATEGORY_TITLE } from '../lib/categories'
 import { count } from '../lib/format'
 import { kindParam, kindShort, sortKinds } from '../lib/kinds'
 import { useNamespace } from '../lib/namespace'
-import { categoryPath, clusterPath, DETAIL_ROUTE, LIST_ROUTES, listPath } from '../lib/paths'
+import { categoryPath, clusterPath, DETAIL_ROUTE, LIST_ROUTES, listPath, routeParams } from '../lib/paths'
 import { useClusters, useKinds } from '../lib/queries'
 import { SelectedPath } from '../lib/selected'
 import { sortClusters } from '../lib/sort'
@@ -48,18 +48,18 @@ const fallbackLocation = (pathname: string): Location => ({ pathname, search: ''
  */
 export function DesktopLayout({ attention }: { attention: number }) {
   const location = useLocation()
-  const detail = matchPath(DETAIL_ROUTE, location.pathname)
+  const detail = routeParams(DETAIL_ROUTE, location.pathname)
   const [mid, setMid] = useState<Location | null>(detail ? null : location)
   // Adjusting state while rendering, React's way: the last non-object location.
   if (!detail && mid !== location) setMid(location)
-  const middle = detail ? (mid ?? fallbackLocation(listPath(detail.params.cluster!, detail.params.group!, detail.params.version!, detail.params.resource!))) : location
+  const middle = detail ? (mid ?? fallbackLocation(listPath(detail.cluster!, detail.group!, detail.version!, detail.resource!))) : location
   const listLike = LIST_ROUTES.some((p) => matchPath(p, middle.pathname))
   // The Images screen lays out its own table and detail across the whole middle.
   const wide = middle.pathname === '/images' || middle.pathname === '/images/detail'
-  const clusterMatch = matchPath('/c/:cluster/*', location.pathname) ?? matchPath('/c/:cluster', location.pathname)
-  const [lastCluster, setLastCluster] = useState(clusterMatch?.params.cluster ?? '')
-  const current = clusterMatch?.params.cluster ?? lastCluster
-  if (clusterMatch?.params.cluster && clusterMatch.params.cluster !== lastCluster) setLastCluster(clusterMatch.params.cluster)
+  const shownCluster = routeParams('/c/:cluster/*', location.pathname)?.cluster
+  const [lastCluster, setLastCluster] = useState(shownCluster ?? '')
+  const current = shownCluster ?? lastCluster
+  if (shownCluster && shownCluster !== lastCluster) setLastCluster(shownCluster)
 
   // The middle pane starts at the top on a new screen, not on a new object.
   const midPane = useRef<HTMLElement>(null)
@@ -85,12 +85,12 @@ export function DesktopLayout({ attention }: { attention: number }) {
             <ResourceDetail
               key={location.pathname}
               close={middle.pathname + middle.search}
-              cluster={detail.params.cluster!}
-              group={groupOf(detail.params.group!)}
-              version={detail.params.version!}
-              resource={detail.params.resource!}
-              ns={detail.params.ns!}
-              name={detail.params.name!}
+              cluster={detail.cluster!}
+              group={groupOf(detail.group!)}
+              version={detail.version!}
+              resource={detail.resource!}
+              ns={detail.ns!}
+              name={detail.name!}
             />
           </aside>
         ) : (
@@ -153,15 +153,15 @@ function ClusterLink({ c, on }: { c: ClusterSummary; on: boolean }) {
 
 /** Which kind the screen shows, if any: `?kind=` on a category, or a list or object route. */
 function shownKind(location: Location, kinds: Kind[]): string | null {
-  const cat = matchPath('/c/:cluster/k/:category', location.pathname)
+  const cat = routeParams('/c/:cluster/k/:category', location.pathname)
   if (cat) {
     const p = new URLSearchParams(location.search).get('kind')
     if (p) return p
-    const first = sortKinds(kinds.filter((k) => k.category === cat.params.category))[0]
+    const first = sortKinds(kinds.filter((k) => k.category === cat.category))[0]
     return first ? kindParam(first) : null
   }
-  const res = matchPath('/c/:cluster/r/:group/:version/:resource/*', location.pathname) ?? matchPath('/c/:cluster/r/:group/:version/:resource', location.pathname)
-  if (res) return kindParam({ group: groupOf(res.params.group!), resource: res.params.resource! })
+  const res = routeParams('/c/:cluster/r/:group/:version/:resource/*', location.pathname)
+  if (res) return kindParam({ group: groupOf(res.group!), resource: res.resource! })
   return null
 }
 

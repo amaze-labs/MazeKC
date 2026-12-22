@@ -3,6 +3,7 @@
  * Client routes. URLs always say `core` for the core group and `_` for a
  * cluster-scoped object, the same convention as the API.
  */
+import { matchRoutes } from 'react-router-dom'
 import type { CategoryId, ResourceRef } from './api'
 
 const enc = encodeURIComponent
@@ -27,3 +28,10 @@ export const refPath = (cluster: string, ref: Pick<ResourceRef, 'group' | 'versi
 export const DETAIL_ROUTE = '/c/:cluster/r/:group/:version/:resource/:ns/:name'
 /** Screens that list objects: on the desktop they keep a detail pane beside them. */
 export const LIST_ROUTES = ['/c/:cluster/k/:category', '/c/:cluster/r/:group/:version/:resource', '/attention', '/search', '/events']
+
+/**
+ * The params of `pathname` under a route pattern, decoded as useParams gives
+ * them, or null when it does not match. (matchPath leaves them encoded: a
+ * ClusterRole's `system:node` would come back as `system%3Anode`.)
+ */
+export const routeParams = (pattern: string, pathname: string) => matchRoutes([{ path: pattern }], pathname)?.[0].params ?? null

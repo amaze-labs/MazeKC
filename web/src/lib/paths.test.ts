@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { categoryPath, clusterPath, listPath, podsOnNodePath, refPath } from './paths'
+import { categoryPath, clusterPath, DETAIL_ROUTE, listPath, podsOnNodePath, refPath, routeParams } from './paths'
 
 describe('paths', () => {
   it('writes core for the JSON "" group and _ for cluster scope', () => {
@@ -23,5 +23,10 @@ describe('paths', () => {
   it('opens the pods of one node, or of none', () => {
     expect(podsOnNodePath('homelab', 'worker-03')).toBe('/c/homelab/r/core/v1/pods?node=worker-03')
     expect(podsOnNodePath('edge pi', '_')).toBe('/c/edge%20pi/r/core/v1/pods?node=_')
+  })
+  it('reads back what it wrote, colons included', () => {
+    const role = { group: 'rbac.authorization.k8s.io', version: 'v1', resource: 'clusterroles', name: 'system:node' }
+    expect(routeParams(DETAIL_ROUTE, refPath('homelab', role))).toEqual({ cluster: 'homelab', ...role, ns: '_' })
+    expect(routeParams(DETAIL_ROUTE, '/attention')).toBeNull()
   })
 })
