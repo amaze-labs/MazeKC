@@ -295,9 +295,12 @@ func Conditions(obj runtime.Object) []Condition {
 	var out []Condition
 	for _, c := range conditionMaps(st) {
 		cond := Condition{Type: str(c["type"]), Status: str(c["status"]), Reason: str(c["reason"]), Message: str(c["message"])}
-		if negativeCondition(cond.Type) {
+		switch {
+		case neutralCondition(cond.Type):
+			cond.Good = cond.Status == "True" || cond.Status == "False"
+		case negativeCondition(cond.Type):
 			cond.Good = cond.Status == "False"
-		} else {
+		default:
 			cond.Good = cond.Status == "True"
 		}
 		out = append(out, cond)
@@ -308,8 +311,23 @@ func Conditions(obj runtime.Object) []Condition {
 // negativeCondition reports condition types where False is the healthy value.
 func negativeCondition(t string) bool {
 	switch t {
-	case "NetworkUnavailable", "ReplicaFailure", "Failed", "FailureTarget", "Stalled", "Degraded":
+	case "NetworkUnavailable", "Failed", "FailureTarget", "Stalled", "Degraded",
+		"DisruptionTarget", "PodResizePending", // Pod
+		"ScalingLimited",                                            // HorizontalPodAutoscaler
+		"NamespaceContentRemaining", "NamespaceFinalizersRemaining", // Namespace, while it is deleted
+		"NonStructuralSchema", "Terminating": // CustomResourceDefinition
 		return true
 	}
-	return strings.HasSuffix(t, "Pressure")
+	// ReplicaFailure, NamespaceDeletionContentFailure and the like; DiskPressure and the like.
+	return strings.HasSuffix(t, "Failure") || strings.HasSuffix(t, "Pressure")
+}
+
+// neutralCondition reports condition types that say what an object is doing,
+// not how it fares: a Job somebody suspended, a certificate being renewed.
+func neutralCondition(t string) bool {
+	switch t {
+	case "Suspended", "Issuing", "PodResizeInProgress", "Resizing", "FileSystemResizePending":
+		return true
+	}
+	return false
 }

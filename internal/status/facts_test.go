@@ -158,3 +158,26 @@ func TestConditionsPodAndUnstructured(t *testing.T) {
 		t.Errorf("configmap has no conditions")
 	}
 }
+
+func TestConditionsGoodWhenFalse(t *testing.T) {
+	for typ, want := range map[string]struct{ whenTrue, whenFalse bool }{
+		"Ready":                             {true, false},
+		"NamespaceDeletionContentFailure":   {false, true},
+		"NamespaceDeletionDiscoveryFailure": {false, true},
+		"NamespaceContentRemaining":         {false, true},
+		"NamespaceFinalizersRemaining":      {false, true},
+		"DisruptionTarget":                  {false, true},
+		"PodResizePending":                  {false, true},
+		"ScalingLimited":                    {false, true},
+		"NonStructuralSchema":               {false, true},
+		"Terminating":                       {false, true},
+		"Suspended":                         {true, true}, // a choice, not a fault
+		"Issuing":                           {true, true},
+		"PodResizeInProgress":               {true, true},
+	} {
+		cs := Conditions(widget(map[string]any{"conditions": []any{cond(typ, "True", ""), cond(typ, "False", ""), cond(typ, "Unknown", "")}}))
+		if cs[0].Good != want.whenTrue || cs[1].Good != want.whenFalse || cs[2].Good {
+			t.Errorf("%s: True good=%v, False good=%v, Unknown good=%v", typ, cs[0].Good, cs[1].Good, cs[2].Good)
+		}
+	}
+}
