@@ -204,6 +204,107 @@ func TestRoundRefreshesAndForgets(t *testing.T) {
 	}
 }
 
+// failing answers 503 for the paths that end with one of its suffixes.
+type failing struct {
+	http.RoundTripper
+	suffixes []string
+}
+
+func (f *failing) RoundTrip(r *http.Request) (*http.Response, error) {
+	for _, s := range f.suffixes {
+		if strings.HasSuffix(r.URL.Path, s) {
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+		}
+	}
+	return f.RoundTripper.RoundTrip(r)
+}
+
+func TestRoundKeepsTheDatesOfAnEarlierRead(t *testing.T) {
+	for _, c := range []struct {
+		name, fails string
+		want        func(f *fakeRegistry) Want
+		tag         string
+		digest      string
+	}{
+		{"oci", "/manifests/1.0", func(f *fakeRegistry) Want {
+			return Want{Ref: Ref{Host: f.host(), Path: "team/app"}, Tags: []string{"1.0"}, Digests: []string{digestOf("b")}, Pulled: true}
+		}, "1.0", digestOf("b")},
+		{"docker hub", "/tags/16.4", func(*fakeRegistry) Want {
+			return Want{Ref: Ref{Host: DockerHub, Path: "library/postgres"}, Tags: []string{"16.4"}, Digests: []string{digestOf("9")}}
+		}, "16.4", digestOf("9")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeRegistry(t)
+			now := day(0)
+			s := f.service(t, now)
+			s.now = func() time.Time { return now }
+			net := &failing{RoundTripper: s.client.http.Transport}
+			s.client.http.Transport = net
+			w := c.want(f)
+			s.Round(context.Background(), []Want{w}, nil)
+			before := s.Info(w.Ref.Repo())
+			if before.Err != "" || before.Released(c.tag, "").IsZero() || before.Released("latest", c.digest).IsZero() {
+				t.Fatalf("first read: %+v", before)
+			}
+
+			net.suffixes = []string{c.fails}
+			now = now.Add(DefaultRefresh + time.Minute)
+			s.Round(context.Background(), []Want{w}, nil)
+			after := s.Info(w.Ref.Repo())
+			if after.Err == "" {
+				t.Error("the failure is not reported")
+			}
+			if len(after.ByTag) != len(before.ByTag) {
+				t.Errorf("dates by tag = %v, want those of the first read %v", after.ByTag, before.ByTag)
+			}
+			if !after.Released(c.tag, "").Equal(before.Released(c.tag, "")) || !after.Released("latest", c.digest).Equal(before.Released("latest", c.digest)) {
+				t.Errorf("dates lost: %+v", after)
+			}
+		})
+	}
+}
+
+func TestRoundGoesOnPastAnUnreadableTag(t *testing.T) {
+	f := newFakeRegistry(t)
+	s := f.service(t, day(0))
+	s.client.http.Transport = &failing{s.client.http.Transport, []string{"/manifests/1.0"}}
+	w := Want{Ref: Ref{Host: f.host(), Path: "team/app"}, Tags: []string{"1.0"}, Digests: []string{digestOf("b")}, Pulled: true}
+	s.Round(context.Background(), []Want{w}, nil)
+	info := s.Info(w.Ref.Repo())
+	if info.Err != "Registry answered 503" {
+		t.Errorf("Err = %q", info.Err)
+	}
+	if info.Released("2.0", "").IsZero() || info.Released("latest", digestOf("b")).IsZero() {
+		t.Errorf("one unreadable tag left the others undated: %+v", info)
+	}
+	if _, asked := info.ByTag["1.0"]; asked {
+		t.Error("a tag that could not be read must stay to be asked again")
+	}
+}
+
+func TestRoundStopsAtARateLimit(t *testing.T) {
+	f := newFakeRegistry(t)
+	s := f.service(t, day(0))
+	asked := 0
+	next := s.client.http.Transport
+	s.client.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, "/manifests/") {
+			asked++
+			return &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+		}
+		return next.RoundTrip(r)
+	})
+	w := Want{Ref: Ref{Host: f.host(), Path: "team/app"}, Tags: []string{"1.0"}, Digests: []string{digestOf("b")}, Pulled: true}
+	s.Round(context.Background(), []Want{w}, nil)
+	if info := s.Info(w.Ref.Repo()); info.Err != ErrRateLimited.Error() || asked != 1 {
+		t.Errorf("Err = %q after %d requests, want the rate limit after 1", info.Err, asked)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func TestRoundReportsALogin(t *testing.T) {
 	f := newFakeRegistry(t)
 	now := day(0)

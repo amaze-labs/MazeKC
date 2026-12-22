@@ -323,6 +323,34 @@ func (s *Service) read(parent context.Context, w Want, prev *Info, full bool) *I
 	return next
 }
 
+// dating collects the dates of one read. A tag or digest that cannot be
+// read keeps the date it had, if any, and does not stop the others unless
+// its error concerns them too (aboutOneRef); the first error is the read's.
+type dating struct {
+	err  error
+	stop bool
+}
+
+// keep notes err and reports whether the answer is to be kept: not found is
+// an answer ("no date").
+func (d *dating) keep(err error) bool {
+	if err == nil || errors.Is(err, ErrNotFound) {
+		return true
+	}
+	if d.err == nil {
+		d.err = err
+	}
+	d.stop = !aboutOneRef(err)
+	return false
+}
+
+// prune drops the dates of what w no longer needs.
+func (i *Info) prune(w Want) {
+	keep := needed(w, i.Tags)
+	maps.DeleteFunc(i.ByTag, func(t string, _ Dated) bool { return !slices.Contains(keep, t) })
+	maps.DeleteFunc(i.ByDigest, func(d string, _ time.Time) bool { return !slices.Contains(w.Digests, d) })
+}
+
 func (s *Service) readOCI(ctx context.Context, w Want, info *Info, full bool) error {
 	sess := &session{host: w.Ref.Host, path: w.Ref.Path}
 	if full {
@@ -331,45 +359,51 @@ func (s *Service) readOCI(ctx context.Context, w Want, info *Info, full bool) er
 			return err
 		}
 		info.Tags = tags
+		info.prune(w)
+	}
+	tags, digests := missing(w, info), missingDigests(w, info)
+	if full {
 		// Tags are re-dated on a full read: a tag can be pushed again.
-		clear(info.ByTag)
-		clear(info.ByDigest)
+		tags, digests = needed(w, info.Tags), w.Digests
 	}
-	for _, t := range missing(w, info) {
-		d, err := s.client.ociDate(ctx, sess, w.Ref, t)
-		if err != nil && !errors.Is(err, ErrNotFound) {
-			return err
+	var dates dating
+	for _, t := range tags {
+		if dates.stop {
+			break
 		}
-		info.ByTag[t] = d
-	}
-	for _, dg := range missingDigests(w, info) {
-		d, err := s.client.ociDate(ctx, sess, w.Ref, dg)
-		if err != nil && !errors.Is(err, ErrNotFound) {
-			return err
+		if d, err := s.client.ociDate(ctx, sess, w.Ref, t); dates.keep(err) {
+			info.ByTag[t] = d
 		}
-		info.ByDigest[dg] = d.Released
 	}
-	return nil
+	for _, dg := range digests {
+		if dates.stop {
+			break
+		}
+		if d, err := s.client.ociDate(ctx, sess, w.Ref, dg); dates.keep(err) {
+			info.ByDigest[dg] = d.Released
+		}
+	}
+	return dates.err
 }
 
 func (s *Service) readHub(ctx context.Context, w Want, info *Info, full bool) error {
-	byDigest := map[string]time.Time{}
 	// Digests are found only in the tag pages: a new one needs them read.
 	if len(missingDigests(w, info)) > 0 {
 		full = true
 	}
+	ask := missing(w, info)
 	if full {
 		tags, err := s.client.hubTags(ctx, w.Ref)
 		if err != nil {
 			return err
 		}
-		clear(info.ByTag)
-		clear(info.ByDigest)
 		names := make([]string, 0, len(tags))
+		byTag := make(map[string]Dated, len(tags))
+		byDigest := map[string]time.Time{}
 		for _, t := range tags {
 			names = append(names, t.Name)
 			d := t.dated()
-			info.ByTag[t.Name] = d
+			byTag[t.Name] = d
 			for _, dg := range append([]string{t.Digest}, imageDigests(t)...) {
 				if dg != "" && d.Released.After(byDigest[dg]) {
 					byDigest[dg] = d.Released
@@ -383,26 +417,32 @@ func (s *Service) readHub(ctx context.Context, w Want, info *Info, full bool) er
 				info.Tags = append(info.Tags, t)
 			}
 		}
-		// Only what is needed stays: the pages hold hundreds of tags.
-		keep := needed(w, info.Tags)
-		for t := range info.ByTag {
-			if !slices.Contains(keep, t) && !slices.Contains(w.Tags, t) {
-				delete(info.ByTag, t)
+		info.prune(w)
+		// The pages hold hundreds of tags: only what is needed is taken, and
+		// what they do not hold is asked by name.
+		ask = nil
+		for _, t := range needed(w, info.Tags) {
+			if d, ok := byTag[t]; ok {
+				info.ByTag[t] = d
+			} else {
+				ask = append(ask, t)
 			}
 		}
-	}
-	for _, t := range missing(w, info) {
-		ht, err := s.client.hubTag(ctx, w.Ref, t)
-		if err != nil && !errors.Is(err, ErrNotFound) {
-			return err
+		for _, dg := range w.Digests {
+			// A digest that is no longer any recent tag's has no date to give.
+			info.ByDigest[dg] = byDigest[dg]
 		}
-		info.ByTag[t] = ht.dated()
 	}
-	for _, dg := range missingDigests(w, info) {
-		// A digest that is no longer any recent tag's has no date to give.
-		info.ByDigest[dg] = byDigest[dg]
+	var dates dating
+	for _, t := range ask {
+		if dates.stop {
+			break
+		}
+		if ht, err := s.client.hubTag(ctx, w.Ref, t); dates.keep(err) {
+			info.ByTag[t] = ht.dated()
+		}
 	}
-	return nil
+	return dates.err
 }
 
 func imageDigests(t hubTag) []string {

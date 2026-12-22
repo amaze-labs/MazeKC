@@ -327,8 +327,21 @@ func statusErr(resp *http.Response) error {
 	case c == http.StatusTooManyRequests:
 		return ErrRateLimited
 	default:
-		return fmt.Errorf("Registry answered %d", c)
+		return answerError(c)
 	}
+}
+
+// answerError is a status no other error stands for.
+type answerError int
+
+func (e answerError) Error() string { return fmt.Sprintf("Registry answered %d", int(e)) }
+
+// aboutOneRef reports whether err may concern only the tag or digest asked
+// for, so the others are still worth asking. A login, a rate limit or a
+// registry that does not answer concerns them all.
+func aboutOneRef(err error) bool {
+	var answer answerError
+	return errors.As(err, &answer) || errors.Is(err, ErrUnreadable)
 }
 
 // unreachableErr keeps a transport error short: which part failed, not the URL.
