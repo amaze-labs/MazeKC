@@ -56,13 +56,22 @@ func compareNums(a, b []int) int {
 	return len(a) - len(b)
 }
 
+// dated reports whether v is a date written as one number ("20260127", as
+// some repositories tag their snapshots) and not a release number.
+func (v version) dated() bool {
+	n := v.nums[0]
+	month, day := n/100%100, n%100
+	return n >= 1990_00_00 && n <= 2999_99_99 && month >= 1 && month <= 12 && day >= 1 && day <= 31
+}
+
 // comparable reports whether c is a release of the same series as in: the
 // same "v" habit, the same number of components (a floating "17" is not
 // compared with "16.4") and the same variant ("8.4.1-alpine" for
 // "8.4.0-alpine"). A pre-release ("17.8-rc1") has a variant and is
-// therefore never a newer release of a plain "17.7".
+// therefore never a newer release of a plain "17.7"; a date is compared
+// with dates only.
 func (in version) comparable(c version) bool {
-	return in.v == c.v && len(in.nums) == len(c.nums) && in.variant == c.variant
+	return in.v == c.v && len(in.nums) == len(c.nums) && in.variant == c.variant && in.dated() == c.dated()
 }
 
 // Upgrades is what a repository offers above the tag in use.
@@ -85,7 +94,8 @@ const recentShown = 5
 
 // upgradesFor works out what tags offers above inUse. For a tag that is
 // not a release number (latest), Newest is the newest plain release of the
-// repository, if any, and nothing is "above" it.
+// repository, if any (a date only when it has no other), and nothing is
+// "above" it.
 func upgradesFor(inUse string, tags []string) Upgrades {
 	in, isVersion := parseVersion(inUse)
 	var same []version
@@ -105,7 +115,15 @@ func upgradesFor(inUse string, tags []string) Upgrades {
 	if len(same) == 0 {
 		return Upgrades{}
 	}
-	slices.SortFunc(same, func(a, b version) int { return compareNums(b.nums, a.nums) })
+	slices.SortFunc(same, func(a, b version) int {
+		if a.dated() != b.dated() { // only for a tag that is no release number
+			if a.dated() {
+				return 1
+			}
+			return -1
+		}
+		return compareNums(b.nums, a.nums)
+	})
 	if !isVersion {
 		return Upgrades{Newest: same[0].tag}
 	}

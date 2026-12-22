@@ -70,3 +70,19 @@ func TestUpgradesForKeepsInLineInRecent(t *testing.T) {
 		t.Errorf("Recent must end with the in-line release: %v", u.Recent)
 	}
 }
+
+func TestUpgradesForIgnoresDatesAmongVersions(t *testing.T) {
+	tags := []string{"17", "18", "20240101", "20260127"}
+	if u := upgradesFor("17", tags); u.Newest != "18" || u.Above != 1 {
+		t.Errorf("a date is not a release above 17: %+v", u)
+	}
+	if u := upgradesFor("20240101", tags); u.Newest != "20260127" {
+		t.Errorf("dates compare with dates: %+v", u)
+	}
+	if u := upgradesFor("latest", []string{"3.22", "3.23", "20260127"}); u.Newest != "3.23" {
+		t.Errorf("latest: a version wins over a date: %+v", u)
+	}
+	if u := upgradesFor("latest", []string{"20240101", "20260127"}); u.Newest != "20260127" {
+		t.Errorf("latest: dates are all there is: %+v", u)
+	}
+}
